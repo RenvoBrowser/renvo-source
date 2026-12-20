@@ -1,0 +1,6 @@
+target/
+assets-src/
+tools/
+dist/
+build.log
+*.zip

@@ -1,0 +1,11 @@
+[env]
+# libclang serve a bindgen per generare i binding di ANGLE (mozangle)
+LIBCLANG_PATH = { value = "tools", relative = true }
+
+[build]
+# troppi cl.exe in parallelo fanno fallire i build script C/C++ su Windows
+jobs = 12
+
+[env.BINDGEN_EXTRA_CLANG_ARGS]
+# Gli header STL di VS 2026 chiedono Clang 22: per generare i binding basta dichiararli compatibili
+value = "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -D__builtin_verbose_trap(a,b)=__builtin_trap()"

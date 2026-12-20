@@ -1,0 +1,24 @@
+RENVO - INFORMAZIONI PRIMA DELL'INSTALLAZIONE
+
+Renvo è un browser gratuito e open source (licenza Mozilla Public License 2.0).
+
+PRIVACY (GDPR - Reg. UE 2016/679 e Codice privacy italiano)
+- Nessuna telemetria: Renvo non invia statistiche, rapporti o identificativi a nessuno.
+- Cronologia, cookie e impostazioni restano su questo computer, nella cartella
+  %APPDATA%\Renvo, e puoi cancellarli in qualsiasi momento.
+- Richieste che Renvo fa da sé, tutte disattivabili nelle impostazioni:
+  * controllo degli aggiornamenti su github.com (all'avvio e ogni 30 minuti);
+  * aggiornamento delle liste di filtri da easylist.to e github;
+  * suggerimenti di ricerca dal motore che scegli, mentre scrivi nella barra.
+  Questi servizi ricevono il tuo indirizzo IP.
+
+AGGIORNAMENTI AUTOMATICI
+Le nuove versioni vengono scaricate in background, verificate (SHA-256) e installate
+alla chiusura di Renvo. Si spengono in Impostazioni > Generale > Aggiornamenti di Renvo.
+
+INSTALLAZIONE
+Renvo si installa solo per il tuo utente, senza permessi di amministratore, e si
+disinstalla da Impostazioni di Windows > App.
+
+Informativa completa, licenze e codice sorgente:
+https://github.com/PACIOCS/renvo

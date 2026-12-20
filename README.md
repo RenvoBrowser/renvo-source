@@ -1,0 +1,51 @@
+# Renvo
+
+Browser leggero per Windows scritto in Rust, sul motore **Servo** (nato in Mozilla Research), con
+blocco di tracker, pubblicità e pop-up integrato e un'interfaccia che riprende le abitudini di Firefox.
+
+- Blocco tracker e pubblicità con le liste EasyList, EasyPrivacy e uBlock Origin (motore adblock-rust di Brave)
+- Pulizia dei parametri di tracciamento, Global Privacy Control, HTTPS automatico con ritorno a HTTP se il sito non lo supporta
+- Finestra anonima, temi e colore d'accento, suggerimenti nella barra degli indirizzi
+- Nessuna telemetria
+- Aggiornamenti automatici dalle release di questo repository (si possono spegnere)
+
+## Installazione
+
+Scarica `RenvoSetup-<versione>.exe` dall'[ultima release](https://github.com/PACIOCS/renvo/releases/latest)
+e avvialo. Si installa per il tuo utente, senza permessi di amministratore, e si disinstalla da
+Impostazioni di Windows › App.
+
+L'installer non ha ancora una firma digitale, perciò Windows SmartScreen può mostrare
+"Windows ha protetto il PC": scegli *Ulteriori informazioni › Esegui comunque*. Puoi verificare
+il file confrontando la sua impronta SHA-256 con quella in `latest.json`, nella stessa release.
+
+## Compilare
+
+Servono Rust stabile, Visual Studio 2022/2026 con gli strumenti C++ e `libclang.dll`
+(per esempio dal pacchetto pip `libclang`) nella cartella `tools/`.
+
+```powershell
+cargo build --release          # target\release\renvo.exe
+.\installer\release.ps1        # build + installer + pubblicazione della release su GitHub
+```
+
+Variabili utili per le prove: `RENVO_HOME=<cartella>` usa un profilo separato;
+`RENVO_PROBE=<lista.txt>` e `RENVO_PROBE_OUT=<cartella>` aprono i siti della lista uno a uno e
+scrivono un rapporto con tempi, errori della console e screenshot; `RENVO_NO_UPDATE=1` spegne
+gli aggiornamenti.
+
+## Note legali
+
+- **Licenza**: [Mozilla Public License 2.0](LICENSE). Componenti di terze parti e relative
+  licenze: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- **Privacy**: [PRIVACY.md](PRIVACY.md) (GDPR e Codice privacy italiano). Renvo non raccoglie
+  dati personali; le uniche richieste che fa da sé sono il controllo degli aggiornamenti, le liste
+  di filtri e i suggerimenti di ricerca, tutte descritte e disattivabili.
+- **Software gratuito e senza garanzia**: Renvo è un progetto open source distribuito
+  gratuitamente, "così com'è", senza garanzie (sezioni 6 e 7 della MPL-2.0), nei limiti
+  consentiti dalla legge. Non essendo messo a disposizione nell'ambito di un'attività commerciale,
+  non rientra nel Regolamento (UE) 2024/2847 (Cyber Resilience Act, considerando 18) né nella
+  Direttiva (UE) 2019/882 (European Accessibility Act). Le vulnerabilità si segnalano comunque
+  come indicato in [SECURITY.md](SECURITY.md).
+- **Marchi**: Renvo non è affiliato a Mozilla, Brave o GitHub; i loro nomi sono usati solo come
+  riferimento.
