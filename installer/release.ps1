@@ -28,10 +28,23 @@ function Invoke-Native([scriptblock]$Command) {
     try { & $Command 2>&1 | ForEach-Object { "$_" } | Out-Host } finally { $ErrorActionPreference = $previous }
 }
 
+# GStreamer (audio e video): serve il pacchetto MSVC x86_64 per compilare e per prendere le DLL
+$Gst = @($env:GSTREAMER_1_0_ROOT_MSVC_X86_64, "$env:LOCALAPPDATA\gstreamer", "C:\gstreamer\1.0\msvc_x86_64") |
+    Where-Object { $_ -and (Test-Path "$_\bin\gstreamer-1.0-0.dll") } | Select-Object -First 1
+if (-not $Gst) { throw "GStreamer MSVC non trovato: installalo o imposta GSTREAMER_1_0_ROOT_MSVC_X86_64" }
+$env:PKG_CONFIG = "$Gst\bin\pkg-config.exe"
+$env:PKG_CONFIG_PATH = "$Gst\lib\pkgconfig"
+
 if (-not $SkipBuild) {
     Invoke-Native { cargo build --release }
     if ($LASTEXITCODE -ne 0) { throw "build fallita" }
 }
+
+# Solo i plugin e le DLL che servono, accanto a renvo.exe nell'installer
+$GstOut = Join-Path $Root "target\release\gst-bundle"
+Remove-Item -Recurse -Force $GstOut -ErrorAction SilentlyContinue
+Invoke-Native { python installer\gst-bundle.py $Gst $GstOut target\release\renvo.exe }
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$GstOut\gstplay-1.0-0.dll")) { throw "DLL di GStreamer non preparate" }
 
 $Iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path $_ } | Select-Object -First 1

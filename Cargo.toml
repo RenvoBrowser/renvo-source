@@ -21,6 +21,9 @@ servo = { version = "=0.9.0", default-features = false, features = [
     "webgl",
     "subtlecrypto",
     "brotli-compression-stream",
+    # Audio e video con GStreamer: serve GStreamer MSVC per compilare (vedi README) e i suoi
+    # plugin accanto a renvo.exe per funzionare.
+    "media-gstreamer",
 ] }
 winit = "0.30.13"
 dpi = "0.1"

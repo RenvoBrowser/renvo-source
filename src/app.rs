@@ -32,15 +32,23 @@ use crate::settings::{self, Settings};
 use crate::theme::{self, Palette};
 use crate::ui;
 
-/// User agent di Firefox 140 (ESR): molto diffuso, quindi poco identificativo. Provate anche
-/// versioni più recenti: alcuni siti (Zalando) mandano allora un CSS che Servo non impagina,
-/// mentre con la 140 funzionano tutti i siti di prova. `RENVO_UA_VERSION` serve per le prove.
+/// User agent dell'ultima versione di Firefox, calcolata dalla data: Firefox esce ogni quattro
+/// settimane (la 140 il 24 giugno 2025), con una versione di margine per i ritardi. Firefox è
+/// molto diffuso, quindi poco identificativo, e i siti non lo trattano da browser superato
+/// (con la 140 fissa Zalando mostrava "Il tuo browser non è più supportato").
+/// `RENVO_UA_VERSION` serve per le prove.
 fn common_user_agent() -> String {
     let version = std::env::var("RENVO_UA_VERSION")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(140);
+        .unwrap_or_else(latest_firefox);
     format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:{version}.0) Gecko/20100101 Firefox/{version}.0")
+}
+
+fn latest_firefox() -> u32 {
+    let released_140 = chrono::NaiveDate::from_ymd_opt(2025, 6, 24).unwrap();
+    let days = (chrono::Local::now().date_naive() - released_140).num_days().max(0);
+    140 + (days / 28).saturating_sub(1) as u32
 }
 
 const LINE_HEIGHT: f32 = 76.0;
@@ -837,6 +845,24 @@ impl App {
         // Stylo legge mask-image solo con questa preferenza, che Servo non espone: senza, le
         // regole delle icone a maschera spariscono e mask-fix.js non le trova.
         stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
+        // Funzioni CSS che Stylo (il motore di stile di Firefox, usato da Servo) sa già leggere
+        // e applicare da solo, ma che Servo lascia spente. Senza, il foglio o la regola che le
+        // usa viene scartato per intero: @scope faceva perdere a Zalando tutti i colori e le
+        // misure, :has() e :nth-child(… of …) fanno sparire menu e schede su molti siti.
+        // Le proprietà accese qui sotto Servo le legge e, se non le sa disegnare, le ignora:
+        // il resto della regola resta valido.
+        stylo_static_prefs::set_pref!("layout.css.at-scope.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.nth-child-of.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.starting-style-at-rules.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.text-wrap-style.balance.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.text-wrap-style.pretty.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.scrollbar-styling.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.overscroll-behavior.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.scroll-behavior.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.light-dark.images.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.word-break.break-word.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.hyphens.enabled", true);
 
         // Servo: preferenze orientate a privacy e leggerezza.
         let mut prefs = Preferences::default();
