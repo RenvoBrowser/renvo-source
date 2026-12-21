@@ -1,5 +1,40 @@
 [
   {
+    "version": "0.3.5",
+    "date": "2026-12-21",
+    "title": {
+      "it": "I video di YouTube partono",
+      "en": "YouTube videos play"
+    },
+    "items": [
+      {
+        "kind": "new",
+        "it": "Media Source Extensions: i video di YouTube e degli altri siti che li caricano a pezzi ora si vedono, anche in HD e con l'audio",
+        "en": "Media Source Extensions: videos on YouTube and other sites that load them in pieces now play, in HD and with sound"
+      },
+      {
+        "kind": "new",
+        "it": "GStreamer è incluso nell'installazione: i video funzionano senza installare altro",
+        "en": "GStreamer ships with the installer: videos work without installing anything else"
+      },
+      {
+        "kind": "better",
+        "it": "Più funzioni CSS attive (@scope, :has(), text-wrap: balance e altre): molti siti, come Zalando, ora hanno l'aspetto giusto",
+        "en": "More CSS features turned on (@scope, :has(), text-wrap: balance and more): many sites, like Zalando, now look right"
+      },
+      {
+        "kind": "fix",
+        "it": "Renvo si presenta come l'ultima versione di Firefox, così i siti non lo trattano più come un browser vecchio",
+        "en": "Renvo presents itself as the latest Firefox, so sites no longer treat it as an old browser"
+      },
+      {
+        "kind": "fix",
+        "it": "Corretto l'errore «Animation is not defined» che bloccava parti di YouTube",
+        "en": "Fixed the “Animation is not defined” error that broke parts of YouTube"
+      }
+    ]
+  },
+  {
     "version": "0.3.4",
     "date": "2026-12-21",
     "title": {
