@@ -210,6 +210,8 @@ pub struct Settings {
     pub onboarded: bool,
     /// Lingua dell'interfaccia; `None` finché l'utente non sceglie: vale quella di Windows.
     pub language: Option<crate::i18n::Lang>,
+    /// Versione dell'ultimo avvio: se cambia, Renvo è stato aggiornato e apre le novità.
+    pub last_version: Option<String>,
 
     // Generale
     pub restore_session: bool,
@@ -301,6 +303,7 @@ impl Default for Settings {
         Settings {
             onboarded: false,
             language: None,
+            last_version: None,
             restore_session: false,
             theme: ThemeMode::Dark,
             accent: Accent::SKY,

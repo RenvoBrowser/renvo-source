@@ -249,6 +249,7 @@ impl Palette {
 
     /// Applica la palette agli stili predefiniti di egui (campi di testo, menu, finestre).
     pub fn apply(&self, ctx: &egui::Context) {
+        crate::internal::set_palette(self);
         let mut visuals = if self.mode.is_dark() { egui::Visuals::dark() } else { egui::Visuals::light() };
         visuals.panel_fill = self.bg;
         visuals.window_fill = self.card;

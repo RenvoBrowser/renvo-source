@@ -1,6 +1,6 @@
 [package]
 name = "renvo"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 description = "Renvo: browser leggero in Rust basato su Servo, con blocco di tracker e pop-up"
 license = "MPL-2.0"
@@ -26,8 +26,17 @@ winit = "0.30.13"
 dpi = "0.1"
 euclid = "0.22"
 url = "2.5"
-keyboard-types = "0.8.3"
+# Intestazioni delle risposte delle pagine interne renvo:// (stessa versione usata da Servo).
+http = "1"
+# Certificato del sito (renvo://certificato): connessione TLS propria, verifica con i
+# certificati di Windows, lettura X.509. rustls (già usato da Renvo e Servo)
+# e il verificatore di Servo.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls-platform-verifier = "0.7"
+x509-parser = "0.18"
+sha1 = "0.10"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+keyboard-types = "0.8.3"
 
 # Interfaccia (stesso stack di servoshell)
 egui = "0.34.3"

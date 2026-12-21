@@ -1,0 +1,207 @@
+[
+  {
+    "version": "0.3.4",
+    "date": "2026-12-21",
+    "title": {
+      "it": "Novità e certificati, in una pagina",
+      "en": "What's new and certificates, on one page"
+    },
+    "items": [
+      {
+        "kind": "new",
+        "it": "Dopo ogni aggiornamento Renvo apre questa pagina con le novità della versione",
+        "en": "After every update Renvo opens this page with what changed"
+      },
+      {
+        "kind": "new",
+        "it": "Se hai saltato qualche versione, le trovi segnate come nuove per te",
+        "en": "If you skipped a few versions, they're marked as new to you"
+      },
+      {
+        "kind": "new",
+        "it": "Pagine interne renvo://: ognuna ha un nome in italiano e uno in inglese, e funzionano entrambi con qualsiasi lingua",
+        "en": "Built-in renvo:// pages: each has an Italian and an English name, and both work in any language"
+      },
+      {
+        "kind": "new",
+        "it": "Dal lucchetto, «Mostra certificato» apre tutti i dettagli: chi l'ha rilasciato, scadenza, catena completa, chiave e impronte",
+        "en": "From the padlock, “Show certificate” opens every detail: issuer, expiry, full chain, key and fingerprints"
+      }
+    ]
+  },
+  {
+    "version": "0.3.3",
+    "date": "2026-12-21",
+    "title": {
+      "it": "Inglese, e aggiornamenti senza sorprese",
+      "en": "English, and updates without surprises"
+    },
+    "items": [
+      {
+        "kind": "new",
+        "it": "Interfaccia in italiano e in inglese, da scegliere al primo avvio o in Impostazioni › Generale",
+        "en": "Italian and English interface, chosen at first start or in Settings › General"
+      },
+      {
+        "kind": "new",
+        "it": "Prima di riavviare per aggiornare, Renvo spiega cosa succede a schede, moduli e finestre anonime",
+        "en": "Before restarting to update, Renvo explains what happens to tabs, forms and private windows"
+      },
+      {
+        "kind": "new",
+        "it": "Durante l'aggiornamento una finestra mostra la percentuale, poi Renvo si riapre da solo",
+        "en": "During the update a window shows the percentage, then Renvo reopens on its own"
+      },
+      {
+        "kind": "new",
+        "it": "Informazioni su Renvo mostra versione installata, ultima disponibile e data dell'ultimo controllo",
+        "en": "About Renvo shows the installed version, the latest one and when it last checked"
+      },
+      {
+        "kind": "better",
+        "it": "Se la connessione cade, il download dell'aggiornamento riprova da solo",
+        "en": "If the connection drops, the update download retries on its own"
+      },
+      {
+        "kind": "fix",
+        "it": "La X di una scheda non attiva la chiude invece di selezionarla",
+        "en": "The X on an inactive tab closes it instead of selecting it"
+      }
+    ]
+  },
+  {
+    "version": "0.3.2",
+    "date": "2026-12-21",
+    "title": {
+      "it": "Riavvia per aggiornare, davvero",
+      "en": "Restart to update, for real"
+    },
+    "items": [
+      {
+        "kind": "fix",
+        "it": "«Riavvia per aggiornare» chiudeva Renvo senza installare la nuova versione: ora aggiorna e lo riapre",
+        "en": "“Restart to update” closed Renvo without installing: now it updates and reopens it"
+      },
+      {
+        "kind": "better",
+        "it": "Un solo installer alla volta, con un registro se qualcosa va storto",
+        "en": "One installer at a time, with a log if something goes wrong"
+      }
+    ]
+  },
+  {
+    "version": "0.3.1",
+    "date": "2026-12-21",
+    "title": {
+      "it": "I siti come devono essere",
+      "en": "Websites the way they should look"
+    },
+    "items": [
+      {
+        "kind": "fix",
+        "it": "Loghi e icone SVG di GitHub, Reddit, YouTube, X e molti altri siti si vedono di nuovo",
+        "en": "SVG logos and icons on GitHub, Reddit, YouTube, X and many other sites show up again"
+      },
+      {
+        "kind": "fix",
+        "it": "Le icone disegnate con le maschere CSS, come su Wikipedia e MDN, non sono più quadrati pieni",
+        "en": "Icons drawn with CSS masks, as on Wikipedia and MDN, are no longer solid squares"
+      },
+      {
+        "kind": "fix",
+        "it": "Non restano più vuote le pagine che aspettano i caratteri, come la home di GitHub",
+        "en": "Pages waiting for fonts, like GitHub's home, no longer stay blank"
+      },
+      {
+        "kind": "better",
+        "it": "Animazioni delle pagine più compatibili",
+        "en": "More compatible page animations"
+      },
+      {
+        "kind": "new",
+        "it": "Icone dei siti più visitati e dei motori di ricerca, scaricate dai siti stessi",
+        "en": "Icons for top sites and search engines, fetched from the sites themselves"
+      }
+    ]
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-12-21",
+    "title": {
+      "it": "Scudi e personalizzazione",
+      "en": "Shields and personalization"
+    },
+    "items": [
+      {
+        "kind": "new",
+        "it": "Scudi: JavaScript bloccato ovunque o sito per sito, difesa dal fingerprinting, pulsanti social e banner dei cookie",
+        "en": "Shields: JavaScript blocked everywhere or per site, fingerprinting defense, social buttons and cookie banners"
+      },
+      {
+        "kind": "new",
+        "it": "Il lucchetto apre connessione, permessi, JavaScript, pop-up e dati del sito",
+        "en": "The padlock opens connection, permissions, JavaScript, pop-ups and site data"
+      },
+      {
+        "kind": "new",
+        "it": "Sette temi e il colore d'accento che preferisci",
+        "en": "Seven themes and the accent color you like"
+      },
+      {
+        "kind": "new",
+        "it": "Pagina iniziale con orologio, siti più visitati, nota veloce e riepilogo delle protezioni",
+        "en": "Home page with clock, top sites, quick note and protection summary"
+      },
+      {
+        "kind": "new",
+        "it": "Accelerazione hardware da accendere o spegnere",
+        "en": "Hardware acceleration you can turn on or off"
+      },
+      {
+        "kind": "better",
+        "it": "Menu e pannelli si aprono e si chiudono con animazioni discrete",
+        "en": "Menus and panels open and close with subtle animations"
+      }
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-12-21",
+    "title": {
+      "it": "Il primo Renvo",
+      "en": "The first Renvo"
+    },
+    "items": [
+      {
+        "kind": "new",
+        "it": "Tracker, pubblicità e pop-up bloccati prima che partano, con EasyList, EasyPrivacy e i filtri di uBlock Origin",
+        "en": "Trackers, ads and pop-ups blocked before they load, with EasyList, EasyPrivacy and uBlock Origin filters"
+      },
+      {
+        "kind": "new",
+        "it": "HTTPS automatico, con ritorno a HTTP se il sito non lo supporta",
+        "en": "Automatic HTTPS, falling back to HTTP if the site doesn't support it"
+      },
+      {
+        "kind": "new",
+        "it": "Link ripuliti dai parametri di tracciamento e Global Privacy Control",
+        "en": "Links cleaned of tracking parameters, plus Global Privacy Control"
+      },
+      {
+        "kind": "new",
+        "it": "Finestra anonima, suggerimenti nella barra degli indirizzi e sessione ripristinata",
+        "en": "Private window, address bar suggestions and session restore"
+      },
+      {
+        "kind": "new",
+        "it": "Installer per Windows e aggiornamenti automatici",
+        "en": "Windows installer and automatic updates"
+      },
+      {
+        "kind": "new",
+        "it": "Nessuna telemetria: Renvo non raccoglie dati su di te",
+        "en": "No telemetry: Renvo collects no data about you"
+      }
+    ]
+  }
+]

@@ -879,6 +879,12 @@ fn about_section(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     note(ui, p, tr("Nessuna telemetria: Renvo non raccoglie dati su di te né sul tuo uso del browser"));
     ui.add_space(8.0);
     let repo = format!("https://github.com/{}", crate::update::REPO);
+    if ui.link(tr("Novità di questa versione")).clicked() {
+        if let Ok(url) = url::Url::parse(&crate::internal::Page::WhatsNew.url()) {
+            b.overlays.settings = false;
+            b.new_tab(Some(url));
+        }
+    }
     ui.hyperlink_to(trf("Codice sorgente: github.com/{}", &[("", &crate::update::REPO)]), &repo);
     ui.hyperlink_to(tr("Informativa sulla privacy"), format!("{repo}/blob/main/PRIVACY.md"));
     ui.hyperlink_to(tr("Licenze di terze parti"), format!("{repo}/blob/main/THIRD-PARTY-NOTICES.md"));

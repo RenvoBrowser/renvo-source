@@ -1055,13 +1055,13 @@ fn permission_bar(b: &mut Browser, ui: &mut Ui, p: &Palette) {
 
 /// Giorni e mesi in italiano per il widget dell'orologio.
 const GIORNI: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
-const MESI: [&str; 12] = [
+pub(crate) const MESI: [&str; 12] = [
     "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
     "novembre", "dicembre",
 ];
 
 const DAYS_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const MONTHS_EN: [&str; 12] = [
+pub(crate) const MONTHS_EN: [&str; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
     "December",
 ];
@@ -1653,6 +1653,7 @@ fn site_info_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     let mut reload = false;
     let mut cleared = false;
     let mut open_privacy = false;
+    let mut open_cert = false;
 
     let anim = fade(ui.ctx(), "anim-site-info", b.overlays.site_info, 0.18);
     let open = b.overlays.site_info;
@@ -1678,6 +1679,12 @@ fn site_info_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                             _ => tr("Il sito non usa HTTPS: non inserire password o dati di pagamento"),
                         };
                         ui.label(RichText::new(note).color(p.muted).size(12.0));
+                        if secure {
+                            ui.add_space(4.0);
+                            if small_button(ui, p, tr("Mostra certificato"), false).clicked() {
+                                open_cert = true;
+                            }
+                        }
                     });
                 });
                 ui.add_space(10.0);
@@ -1753,6 +1760,15 @@ fn site_info_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
         b.clear_site(&host);
         b.overlays.site_info = false;
         webview.reload();
+    }
+    if open_cert {
+        b.overlays.site_info = false;
+        let port = url.port().map(|p| format!("&port={p}")).unwrap_or_default();
+        let address = format!("{}?host={host}{port}", crate::internal::Page::Certificate.url());
+        if let Ok(cert_url) = url::Url::parse(&address) {
+            b.new_tab(Some(cert_url));
+            b.focus_location = false;
+        }
     }
     if open_privacy {
         b.overlays.site_info = false;

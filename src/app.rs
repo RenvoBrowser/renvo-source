@@ -888,7 +888,11 @@ impl App {
             let _ = std::fs::create_dir_all(&dir);
             opts.config_dir = Some(dir);
         }
+        // Pagine interne: renvo://novita, renvo://whats-new…
+        let mut protocols = servo::protocol_handler::ProtocolRegistry::default();
+        let _ = protocols.register(crate::internal::SCHEME, crate::internal::RenvoProtocol);
         let servo = ServoBuilder::default()
+            .protocol_registry(protocols)
             .opts(opts)
             .preferences(prefs)
             .event_loop_waker(Box::new(Waker(self.proxy.clone())))
@@ -995,6 +999,32 @@ impl App {
         }
         if browser.tabs.len() > 1 {
             browser.select_tab(0);
+        }
+
+        // Primo avvio dopo un aggiornamento: le novità in una scheda in primo piano. Chi
+        // arriva da una versione senza questo campo (0.3.3 o prima) ha già fatto la
+        // configurazione iniziale; un'installazione nuova no.
+        if !private {
+            let previous = settings.last_version.clone();
+            let updated = match &previous {
+                Some(v) => crate::update::is_newer(crate::update::CURRENT, v),
+                None => settings.onboarded,
+            };
+            if updated {
+                let mut address = crate::internal::Page::WhatsNew.url();
+                if let Some(v) = &previous {
+                    address.push_str(&format!("?da={v}"));
+                }
+                if let Ok(url) = Url::parse(&address) {
+                    browser.new_tab(Some(url));
+                    browser.focus_location = false;
+                }
+            }
+            if previous.as_deref() != Some(crate::update::CURRENT) {
+                let mut s = browser.shared.settings.borrow_mut();
+                s.last_version = Some(crate::update::CURRENT.to_owned());
+                s.save();
+            }
         }
 
         // Aggiornamento delle liste di filtri, senza bloccare l'avvio.
