@@ -18,6 +18,7 @@ mod suggest;
 mod theme;
 mod update;
 mod ui;
+mod viewer;
 
 use winit::event_loop::EventLoop;
 
@@ -30,6 +31,10 @@ fn main() {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "--private" | "-p" => args.private = true,
+            // Un file del computer ("Apri con Renvo"): audio e video passano dal lettore.
+            other if !other.starts_with('-') && std::path::Path::new(other).is_file() => {
+                args.url = viewer::url_for(std::path::Path::new(other)).map(|u| u.to_string());
+            },
             other if !other.starts_with('-') => args.url = Some(other.to_owned()),
             _ => {},
         }

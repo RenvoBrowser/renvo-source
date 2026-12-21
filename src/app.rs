@@ -1306,6 +1306,13 @@ impl Running {
                     w.set_focused(*focused && self.browser.webview_focused);
                 }
             },
+            // File trascinati sulla finestra: ognuno in una scheda nuova.
+            WindowEvent::DroppedFile(path) => {
+                if let Some(url) = crate::viewer::url_for(path) {
+                    self.browser.new_tab(Some(url));
+                    self.window.request_redraw();
+                }
+            },
             WindowEvent::ThemeChanged(t) => {
                 self.browser.system_theme_changed(*t == winit::window::Theme::Dark);
                 self.window.request_redraw();

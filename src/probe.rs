@@ -82,7 +82,11 @@ pub fn init() -> bool {
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(str::to_owned)
+        // Un file del computer si apre come se fosse trascinato sulla finestra.
+        .map(|l| match std::path::Path::new(l).is_file() {
+            true => crate::viewer::url_for(std::path::Path::new(l)).map(|u| u.to_string()).unwrap_or_else(|| l.to_owned()),
+            false => l.to_owned(),
+        })
         .collect();
     let out = std::env::var("RENVO_PROBE_OUT")
         .map(PathBuf::from)

@@ -418,5 +418,6 @@
   "Chiave pubblica": "Public key",
   "Algoritmo di firma": "Signature algorithm",
   "Versione": "Version",
-  "Numero di serie": "Serial number"
+  "Numero di serie": "Serial number",
+  "Impossibile aprire il PDF": "Couldn't open the PDF"
 }

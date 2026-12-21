@@ -21,6 +21,7 @@ pub const SCHEME: &str = "renvo";
 pub enum Page {
     WhatsNew,
     Certificate,
+    Pdf,
 }
 
 impl Page {
@@ -29,12 +30,13 @@ impl Page {
         match self {
             Page::WhatsNew => &["novita", "whats-new"],
             Page::Certificate => &["certificato", "certificate"],
+            Page::Pdf => &["pdf", "pdf"],
         }
     }
 
     fn from_name(name: &str) -> Option<Page> {
         let name = name.trim_end_matches('/').to_ascii_lowercase();
-        [Page::WhatsNew, Page::Certificate].into_iter().find(|p| p.names().contains(&name.as_str()))
+        [Page::WhatsNew, Page::Certificate, Page::Pdf].into_iter().find(|p| p.names().contains(&name.as_str()))
     }
 
     /// Indirizzo nella lingua dell'interfaccia.
@@ -125,6 +127,32 @@ static CHANGELOG: LazyLock<Vec<Version>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../assets/changelog.json")).expect("assets/changelog.json non valido"));
 
 const LOGO: &[u8] = include_bytes!("../assets/icon-256.png");
+const PDFJS: &[u8] = include_bytes!("../assets/pdfjs/pdf.min.js");
+const PDFJS_WORKER: &[u8] = include_bytes!("../assets/pdfjs/pdf.worker.min.js");
+
+/// Chiave casuale di questa sessione: solo gli indirizzi creati da Renvo la conoscono, così
+/// una pagina web non può usare renvo://pdf per leggere i file del computer.
+static PDF_KEY: LazyLock<String> = LazyLock::new(|| {
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::new();
+    for i in 0..2u64 {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(i);
+        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.write_u32(std::process::id());
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+});
+
+/// Indirizzo del lettore PDF per un file del computer.
+pub fn pdf_url(path: &std::path::Path) -> Option<url::Url> {
+    let mut url = url::Url::parse(&format!("{SCHEME}://pdf")).ok()?;
+    url.query_pairs_mut()
+        .append_pair("k", &PDF_KEY)
+        .append_pair("f", &path.to_string_lossy());
+    Some(url)
+}
 
 pub struct RenvoProtocol;
 
@@ -147,6 +175,15 @@ impl ProtocolHandler for RenvoProtocol {
         };
         if parsed.path() == "/logo.png" {
             return Box::pin(std::future::ready(respond(LOGO.to_vec(), "image/png")));
+        }
+        if parsed.host_str() == Some("pdf") {
+            match parsed.path() {
+                "/pdf.min.js" => return Box::pin(std::future::ready(respond(PDFJS.to_vec(), "text/javascript"))),
+                "/pdf.worker.min.js" => {
+                    return Box::pin(std::future::ready(respond(PDFJS_WORKER.to_vec(), "text/javascript")));
+                },
+                _ => {},
+            }
         }
         let html = "text/html; charset=utf-8";
         let name = parsed.host_str().unwrap_or_else(|| parsed.path().trim_start_matches('/')).to_owned();
@@ -175,6 +212,25 @@ impl ProtocolHandler for RenvoProtocol {
                     respond(certificate_page(Some(report), &host).into_bytes(), html)
                 })
             },
+            Some(Page::Pdf) => {
+                let key_ok = param(&["k"]).is_some_and(|k| k == *PDF_KEY);
+                let file = param(&["f"]).filter(|f| f.to_ascii_lowercase().ends_with(".pdf"));
+                let (true, Some(file)) = (key_ok, file) else {
+                    return Box::pin(std::future::ready(respond(not_found(&name).into_bytes(), html)));
+                };
+                if parsed.path() == "/dati" {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    let f = file.clone();
+                    let _ = std::thread::Builder::new().name("renvo-pdf".into()).spawn(move || {
+                        let _ = tx.send(std::fs::read(&f));
+                    });
+                    return Box::pin(async move {
+                        let data = rx.await.ok().and_then(|r| r.ok()).unwrap_or_default();
+                        respond(data, "application/pdf")
+                    });
+                }
+                Box::pin(std::future::ready(respond(pdf_page(&file, &parsed).into_bytes(), html)))
+            },
             None => Box::pin(std::future::ready(respond(not_found(&name).into_bytes(), html))),
         }
     }
@@ -182,6 +238,50 @@ impl ProtocolHandler for RenvoProtocol {
     fn is_secure(&self) -> bool {
         true
     }
+
+    /// Il lettore PDF legge il file con fetch() dalla stessa origine renvo://. Le pagine web
+    /// restano fuori: sarebbero richieste da un'altra origine, senza intestazioni CORS, e
+    /// comunque senza la chiave della sessione.
+    fn is_fetchable(&self) -> bool {
+        true
+    }
+}
+
+/// Lettore PDF: pdf.js (lo stesso di Firefox) disegna le pagine una sotto l'altra.
+fn pdf_page(file: &str, url: &url::Url) -> String {
+    let name = std::path::Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut data = url.clone();
+    data.set_path("/dati");
+    let error = tr("Impossibile aprire il PDF");
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title>\
+         <style>html,body{{margin:0;background:#2a2a2e;color:#ddd;font:14px system-ui,sans-serif}}\
+         #bar{{position:sticky;top:0;z-index:1;display:flex;gap:12px;align-items:center;padding:8px 16px;background:#1c1c1f;border-bottom:1px solid rgba(255,255,255,.08)}}\
+         #bar span{{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}\
+         #bar button{{background:#333338;color:#ddd;border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer}}\
+         #pages{{display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}}\
+         canvas{{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}}#msg{{padding:24px}}</style>\
+         <script src=\"renvo://pdf/pdf.min.js\"></script></head><body>\
+         <div id=\"bar\"><span>{title}</span><b id=\"n\"></b><button id=\"out\">−</button><button id=\"in\">+</button></div>\
+         <div id=\"msg\"></div><div id=\"pages\"></div><script>\
+         var DATA={data},scale=1.4,doc=null;window.__st='start';\
+         pdfjsLib.GlobalWorkerOptions.workerSrc='renvo://pdf/pdf.worker.min.js';\
+         function draw(){{var box=document.getElementById('pages');box.textContent='';var chain=Promise.resolve();\
+         for(let i=1;i<=doc.numPages;i++)chain=chain.then(function(){{return doc.getPage(i).then(function(p){{\
+         var r=window.devicePixelRatio||1,vp=p.getViewport({{scale:scale*r}}),c=document.createElement('canvas');\
+         c.width=vp.width;c.height=vp.height;c.style.width=(vp.width/r)+'px';c.style.height=(vp.height/r)+'px';box.appendChild(c);\
+         return p.render({{canvasContext:c.getContext('2d'),viewport:vp}}).promise}})}});\
+         return chain.then(function(){{window.__st='done '+doc.numPages}})}}\
+         fetch(DATA).then(function(r){{return r.arrayBuffer()}}).then(function(b){{return pdfjsLib.getDocument({{data:new Uint8Array(b)}}).promise}})\
+         .then(function(d){{doc=d;document.getElementById('n').textContent=d.numPages+' pag.';return draw()}})\
+         .catch(function(e){{window.__st='ERR '+e;document.getElementById('msg').textContent={error}+': '+e}});\
+         document.getElementById('in').onclick=function(){{scale=Math.min(4,scale*1.2);if(doc)draw()}};\
+         document.getElementById('out').onclick=function(){{scale=Math.max(.4,scale/1.2);if(doc)draw()}};\
+         </script></body></html>",
+        title = esc(&name),
+        data = serde_json::to_string(data.as_str()).unwrap_or_default(),
+        error = serde_json::to_string(error).unwrap_or_default(),
+    )
 }
 
 fn esc(s: &str) -> String {
