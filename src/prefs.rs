@@ -10,7 +10,8 @@ use egui::{
 
 use crate::app::{Browser, ExceptionList};
 use crate::settings::{
-    Density, HomeMode, HttpsMode, NewTabMode, PERMISSIONS, ProtectionLevel, SearchEngine, Settings,
+    Density, FingerprintMode, HomeMode, HttpsMode, LogoSize, NewTabMode, PERMISSIONS, ProtectionLevel,
+    SearchEngine, Settings,
 };
 use crate::theme::{self, Accent, Palette, ThemeMode, ic};
 use crate::ui::{
@@ -19,50 +20,62 @@ use crate::ui::{
 };
 
 /// Sezioni, nell'ordine della barra laterale.
-const SECTIONS: [(&str, char); 5] = [
+const SECTIONS: [(&str, char); 6] = [
     ("Generale", ic::SETTINGS),
+    ("Personalizzazione", ic::PALETTE),
     ("Pagina iniziale", ic::HOME),
     ("Ricerca", ic::SEARCH),
     ("Privacy e sicurezza", ic::SHIELD),
-    ("Informazioni", ic::GLOBE),
+    ("Informazioni su Renvo", ic::GLOBE),
 ];
+pub const SECTION_APPEARANCE: usize = 1;
+pub const SECTION_PRIVACY: usize = 4;
+pub const SECTION_ABOUT: usize = 5;
 
 /// Voci trovabili con "Trova nelle impostazioni": testo e sezione.
 const INDEX: &[(&str, usize)] = &[
     ("Riapri finestre e schede precedenti", 0),
     ("Avvio", 0),
+    ("Aggiornamenti automatici", 0),
     ("Sospendi le schede inattive", 0),
     ("Memoria schede prestazioni", 0),
-    ("Tema dei siti web automatico chiaro scuro", 0),
-    ("Colore d'accento", 0),
-    ("Zoom predefinito", 0),
-    ("Tema dell'app Grafite Carta Inchiostro Nero Ardesia Sabbia", 0),
-    ("Colore d'accento ruota dei colori personalizzato", 0),
-    ("Densità barra degli strumenti compatta", 0),
-    ("Pulsante pagina iniziale", 0),
-    ("Nascondi https www barra degli indirizzi", 0),
-    ("Riduci le animazioni", 0),
+    ("Accelerazione hardware scheda video GPU", 0),
+    ("Video audio riproduzione", 0),
     ("Apri le nuove schede accanto", 0),
     ("Chiudi Renvo con l'ultima scheda", 0),
-    ("Pagina iniziale e nuove finestre", 1),
-    ("Nuove schede", 1),
-    ("Contenuti della pagina iniziale scorciatoie riepilogo protezioni", 1),
-    ("Motore di ricerca predefinito", 2),
-    ("Suggerimenti di ricerca mentre scrivi", 2),
-    ("Suggerisci cronologia schede aperte", 2),
-    ("Protezione antitracciamento avanzata tracker pubblicità", 3),
-    ("Eccezioni protezione", 3),
-    ("Fingerprinter identità", 3),
-    ("Parametri di tracciamento nei link", 3),
-    ("Global Privacy Control non vendere né condividere i miei dati", 3),
-    ("Cookie e dati dei siti web", 3),
-    ("Elimina dati cache", 3),
-    ("Cronologia", 3),
-    ("Permessi posizione fotocamera microfono notifiche", 3),
-    ("Blocca finestre pop-up", 3),
-    ("Modalità solo HTTPS sicurezza", 3),
-    ("Versione Servo motore", 4),
-    ("Configurazione iniziale", 4),
+    ("Tema dei siti web automatico chiaro scuro", 0),
+    ("Tema dell'app Grafite Carta Inchiostro Nero Ardesia Sabbia", 1),
+    ("Colore d'accento ruota dei colori personalizzato", 1),
+    ("Densità barra degli strumenti compatta", 1),
+    ("Pulsante pagina iniziale", 1),
+    ("Nascondi https www barra degli indirizzi", 1),
+    ("Riduci le animazioni", 1),
+    ("Zoom predefinito", 1),
+    ("Logo della pagina iniziale grande", 1),
+    ("Widget orologio data siti più visitati note", 1),
+    ("Contenuti della pagina iniziale ricerca scorciatoie riepilogo protezioni", 1),
+    ("Pagina iniziale e nuove finestre", 2),
+    ("Nuove schede", 2),
+    ("Motore di ricerca predefinito", 3),
+    ("Suggerimenti di ricerca mentre scrivi", 3),
+    ("Suggerisci cronologia schede aperte", 3),
+    ("Protezione antitracciamento avanzata tracker pubblicità", 4),
+    ("Eccezioni protezione", 4),
+    ("Blocca JavaScript script", 4),
+    ("Fingerprinting impronta rigoroso", 4),
+    ("Pulsanti e riquadri dei social", 4),
+    ("Banner dei cookie", 4),
+    ("Dimentica i siti alla chiusura", 4),
+    ("Parametri di tracciamento nei link", 4),
+    ("Global Privacy Control non vendere né condividere i miei dati", 4),
+    ("Cookie e dati dei siti web", 4),
+    ("Elimina dati cache", 4),
+    ("Cronologia", 4),
+    ("Permessi posizione fotocamera microfono notifiche", 4),
+    ("Blocca finestre pop-up", 4),
+    ("Modalità solo HTTPS sicurezza", 4),
+    ("Versione Servo motore licenze", 5),
+    ("Configurazione iniziale", 5),
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -433,7 +446,7 @@ fn sleep_choice(ui: &mut Ui, p: &Palette, s: &mut Settings) {
     segments(ui, p, &mut s.sleep_tabs_after_min, &[(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "1 ora"), (0, "Mai")], 72.0);
 }
 
-fn general_section(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool) {
+fn general_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
     group(ui, p, "Avvio");
     checkbox(ui, p, &mut s.restore_session, "Riapri finestre e schede precedenti");
 
@@ -452,6 +465,12 @@ fn general_section(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool
     ui.add_space(4.0);
     ui.label(RichText::new("Una scheda sospesa libera tutta la memoria del motore e si ricarica quando la riapri").color(p.muted).size(12.0));
 
+    group(ui, p, "Prestazioni");
+    checkbox(ui, p, &mut s.hardware_acceleration, "Usa l'accelerazione hardware quando disponibile");
+    ui.label(RichText::new("Le pagine vengono disegnate dalla scheda video. Disattivala solo se vedi pagine nere, sfarfallii o colori sbagliati: Renvo userà il processore. Vale dal prossimo avvio").color(p.muted).size(12.0));
+}
+
+fn appearance_section(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool, logo: Option<&egui::TextureHandle>) {
     group(ui, p, "Tema dell'app");
     theme_cards(ui, p, s, system_dark);
 
@@ -484,6 +503,22 @@ fn general_section(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool
         combo(ui, "zoom", &mut percent, &refs, 96.0);
         s.default_zoom = percent as f32 / 100.0;
     });
+
+    group(ui, p, "Pagina iniziale");
+    note(ui, p, "Logo");
+    segments(ui, p, &mut s.ntp_logo, &[(LogoSize::Nascosto, "Nascosto"), (LogoSize::Piccolo, "Piccolo"), (LogoSize::Medio, "Medio"), (LogoSize::Grande, "Grande")], 88.0);
+    if let Some(logo) = logo && s.ntp_logo != LogoSize::Nascosto {
+        ui.add_space(8.0);
+        let side = s.ntp_logo.points() * 0.5;
+        ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(side, side)));
+    }
+    ui.add_space(12.0);
+    note(ui, p, "Widget sotto la barra di ricerca");
+    checkbox(ui, p, &mut s.ntp_clock, "Orologio e data");
+    checkbox(ui, p, &mut s.ntp_top_sites, "Siti più visitati, dalla cronologia");
+    checkbox(ui, p, &mut s.ntp_notes, "Nota veloce, salvata solo su questo PC");
+    checkbox(ui, p, &mut s.ntp_shortcuts, "Scorciatoie da tastiera");
+    checkbox(ui, p, &mut s.ntp_stats, "Riepilogo protezioni: tracker, pop-up e link ripuliti finora");
 }
 
 fn home_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
@@ -519,23 +554,46 @@ fn home_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
         s.ntp_search = d.ntp_search;
         s.ntp_shortcuts = d.ntp_shortcuts;
         s.ntp_stats = d.ntp_stats;
+        s.ntp_logo = d.ntp_logo;
+        s.ntp_clock = d.ntp_clock;
+        s.ntp_top_sites = d.ntp_top_sites;
     }
-
-    group(ui, p, "Contenuti della pagina iniziale di Renvo");
-    note(ui, p, "Scegli quali contenuti visualizzare nella pagina iniziale");
-    checkbox(ui, p, &mut s.ntp_search, "Ricerca");
-    checkbox(ui, p, &mut s.ntp_shortcuts, "Scorciatoie da tastiera");
-    checkbox(ui, p, &mut s.ntp_stats, "Riepilogo protezioni: tracker, pop-up e link ripuliti finora");
+    ui.add_space(12.0);
+    note(ui, p, "Logo, barra di ricerca e widget della pagina iniziale sono in Personalizzazione");
 }
 
 fn search_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
     group(ui, p, "Motore di ricerca predefinito");
     note(ui, p, "Questo è il motore di ricerca predefinito usato nella barra degli indirizzi e nella pagina iniziale");
     ui.add_space(4.0);
-    let options: Vec<(SearchEngine, &str)> = SearchEngine::ALL.iter().map(|e| (*e, e.label())).collect();
-    combo(ui, "engine", &mut s.search, &options, 240.0);
     ui.add_space(4.0);
-    ui.label(RichText::new(s.search.note()).color(p.muted).size(12.0));
+    // Tessere con l'iniziale: i loghi dei motori sono marchi e opere protette dei rispettivi
+    // proprietari e nessuno è pubblicato con una licenza che ne permetta l'inclusione.
+    for engine in SearchEngine::ALL {
+        let selected = s.search == engine;
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+        let t = crate::ui::fade(ui.ctx(), ("engine-hover", engine.label()), resp.hovered() || selected, 0.1);
+        if t > 0.0 {
+            ui.painter().rect_filled(rect, 10, if selected { p.raised } else { p.hover.gamma_multiply(t) });
+        }
+        if selected {
+            ui.painter().rect_stroke(rect, 10, Stroke::new(1.0_f32, p.accent.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+        }
+        let tile = egui::Rect::from_center_size(pos2(rect.left() + 30.0, rect.center().y), vec2(32.0, 32.0));
+        ui.painter().rect_filled(tile, 8, p.card);
+        ui.painter().rect_stroke(tile, 8, Stroke::new(1.0_f32, p.hairline), egui::StrokeKind::Inside);
+        let letter = engine.label().chars().next().unwrap_or('?').to_string();
+        ui.painter().text(tile.center(), Align2::CENTER_CENTER, letter, medium(15.0), if selected { p.accent } else { p.text2 });
+        ui.painter().text(pos2(rect.left() + 58.0, rect.top() + 17.0), Align2::LEFT_CENTER, engine.label(), FontId::proportional(14.0), p.text);
+        let g = ui.painter().layout(engine.note().to_owned(), FontId::proportional(12.0), p.muted, rect.width() - 72.0);
+        ui.painter().with_clip_rect(rect).galley(pos2(rect.left() + 58.0, rect.top() + 28.0), g, p.muted);
+        if resp.clicked() {
+            s.search = engine;
+        }
+        ui.add_space(4.0);
+    }
+    ui.add_space(4.0);
+    ui.label(RichText::new("I nomi e i loghi dei motori di ricerca sono marchi dei rispettivi proprietari. Renvo non include i loghi, che non hanno una licenza libera, e mostra solo l'iniziale").color(p.muted).size(12.0));
 
     group(ui, p, "Suggerimenti di ricerca");
     checkbox(ui, p, &mut s.search_suggestions, "Mostra i suggerimenti del motore di ricerca mentre scrivi");
@@ -599,7 +657,9 @@ fn protection_card(ui: &mut Ui, p: &Palette, s: &mut Settings, level: Protection
             }
         }
     });
-    if response.response.interact(Sense::click()).clicked() {
+    // Solo i riquadri chiusi sono cliccabili per intero: su quello aperto il clic deve
+    // arrivare alle caselle che contiene (prima le copriva, e "Personalizzata" non si usava).
+    if !selected && response.response.interact(Sense::click()).clicked() {
         s.protection = level;
     }
     ui.add_space(8.0);
@@ -617,6 +677,32 @@ fn privacy_section(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings) 
     }
     checkbox(ui, p, &mut s.strip_tracking_params, "Rimuovi dai link i parametri di tracciamento (utm, fbclid, gclid e simili)");
     checkbox(ui, p, &mut s.cosmetic_filtering, "Nascondi gli spazi vuoti lasciati dalle pubblicità bloccate");
+
+    group(ui, p, "Scudi");
+    note(ui, p, "Protezioni in più, come gli Shields di Brave. Ognuna si può cambiare per un singolo sito dal lucchetto nella barra degli indirizzi");
+    ui.add_space(4.0);
+    checkbox(ui, p, &mut s.block_scripts, "Blocca JavaScript su tutti i siti");
+    ui.label(RichText::new("Pagine più leggere e senza tracciamento via script, ma molti siti smettono di funzionare. Puoi riattivarlo sito per sito").color(p.muted).size(12.0));
+    if !s.script_allowed_sites.is_empty() || !s.script_blocked_sites.is_empty() {
+        ui.label(RichText::new(format!(
+            "Eccezioni: JavaScript consentito su {}, bloccato su {}",
+            s.script_allowed_sites.len(),
+            s.script_blocked_sites.len()
+        )).color(p.muted).size(12.0));
+    }
+    ui.add_space(8.0);
+    note(ui, p, "Fingerprinting");
+    segments(ui, p, &mut s.fingerprint_mode, &[(FingerprintMode::Consenti, "Consenti"), (FingerprintMode::Standard, "Standard"), (FingerprintMode::Rigoroso, "Rigoroso")], 96.0);
+    ui.add_space(4.0);
+    ui.label(RichText::new(match s.fingerprint_mode {
+        FingerprintMode::Consenti => "I siti vedono Renvo per quello che è",
+        FingerprintMode::Standard => "Renvo si presenta come Firefox, il profilo più diffuso",
+        FingerprintMode::Rigoroso => "In più: valori hardware generici e piccole variazioni casuali nelle letture del canvas, diverse per ogni sito",
+    }).color(p.muted).size(12.0));
+    ui.add_space(8.0);
+    checkbox(ui, p, &mut s.block_social_embeds, "Blocca pulsanti e riquadri dei social (Facebook, X, LinkedIn e simili)");
+    checkbox(ui, p, &mut s.block_cookie_notices, "Nascondi i banner dei cookie (EasyList Cookie)");
+    checkbox(ui, p, &mut s.forget_sites_on_close, "Dimentica cookie e dati di un sito quando ne chiudi l'ultima scheda");
 
     group(ui, p, "Preferenze privacy dei siti web");
     checkbox(ui, p, &mut s.global_privacy_control, "Comunica ai siti web di non vendere né condividere i miei dati (Global Privacy Control)");
@@ -692,14 +778,32 @@ fn privacy_section(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings) 
 }
 
 fn about_section(b: &mut Browser, ui: &mut Ui, p: &Palette) {
-    group(ui, p, "Renvo");
-    ui.label(RichText::new(format!("Versione {}", env!("CARGO_PKG_VERSION"))).font(mono(13.0)).color(p.text));
-    ui.add_space(8.0);
-    note(ui, p, "Motore web Servo 0.9, nato in Mozilla Research e scritto in Rust. Blocco dei contenuti con adblock-rust, il motore di filtri di Brave");
-    ui.add_space(8.0);
-    ui.label(RichText::new(format!("Dati e profilo: {}", crate::settings::data_dir().display())).font(mono(12.0)).color(p.muted));
     ui.add_space(16.0);
-    let t = &b.shared.shield.borrow().totals;
+    ui.horizontal(|ui| {
+        if let Some(logo) = &b.logo {
+            ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(56.0, 56.0)));
+        }
+        ui.add_space(8.0);
+        ui.vertical(|ui| {
+            ui.label(RichText::new("Renvo").font(medium(22.0)).color(p.text));
+            ui.label(RichText::new(format!("Versione {}", env!("CARGO_PKG_VERSION"))).font(mono(12.0)).color(p.muted));
+        });
+    });
+    ui.add_space(12.0);
+    note(ui, p, "Browser open source scritto in Rust. Motore web Servo 0.9, nato in Mozilla Research. Blocco dei contenuti con adblock-rust, il motore di filtri di Brave. Distribuito con licenza MPL 2.0");
+    ui.add_space(4.0);
+    note(ui, p, "Nessuna telemetria: Renvo non raccoglie dati su di te né sul tuo uso del browser");
+    ui.add_space(8.0);
+    let repo = format!("https://github.com/{}", crate::update::REPO);
+    ui.hyperlink_to(format!("Codice sorgente: github.com/{}", crate::update::REPO), &repo);
+    ui.hyperlink_to("Informativa sulla privacy", format!("{repo}/blob/main/PRIVACY.md"));
+    ui.hyperlink_to("Licenze di terze parti", format!("{repo}/blob/main/THIRD-PARTY-NOTICES.md"));
+    ui.hyperlink_to("Segnala un problema di sicurezza", format!("{repo}/blob/main/SECURITY.md"));
+
+    group(ui, p, "Dati e statistiche");
+    ui.label(RichText::new(format!("Dati e profilo: {}", crate::settings::data_dir().display())).font(mono(12.0)).color(p.muted));
+    ui.add_space(8.0);
+    let t = b.shared.shield.borrow().totals.clone();
     let rows = [
         ("Richieste bloccate", t.blocked),
         ("Pop-up fermati", t.popups),
@@ -804,10 +908,14 @@ pub fn settings_window(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                             return;
                         }
                         match b.overlays.settings_section {
-                            0 => general_section(ui, p, &mut settings, system_dark),
-                            1 => home_section(ui, p, &mut settings),
-                            2 => search_section(ui, p, &mut settings),
-                            3 => privacy_section(b, ui, p, &mut settings),
+                            0 => general_section(ui, p, &mut settings),
+                            1 => {
+                                let logo = b.logo.clone();
+                                appearance_section(ui, p, &mut settings, system_dark, logo.as_ref())
+                            },
+                            2 => home_section(ui, p, &mut settings),
+                            3 => search_section(ui, p, &mut settings),
+                            4 => privacy_section(b, ui, p, &mut settings),
                             _ => {
                                 about_section(b, ui, p);
                                 ui.add_space(16.0);
@@ -1004,38 +1112,6 @@ pub fn clear_data_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     }
 }
 
-pub fn about_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette) {
-    let screen = ui.ctx().content_rect();
-    let anim = crate::ui::fade(ui.ctx(), "anim-about", true, 0.2);
-    ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, Id::new("dim-about"))).rect_filled(screen, 0, Color32::from_black_alpha((140.0 * anim) as u8));
-    let mut close = false;
-    egui::Area::new(Id::new("about")).order(egui::Order::Foreground).fixed_pos(screen.center() + vec2(0.0, (1.0 - anim) * 12.0)).pivot(Align2::CENTER_CENTER).show(ui.ctx(), |ui| {
-        ui.set_opacity(anim);
-        Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.hairline)).corner_radius(16).inner_margin(Margin::same(32)).shadow(ui.visuals().window_shadow).show(ui, |ui| {
-            ui.set_width(420.0);
-            ui.vertical_centered(|ui| {
-                if let Some(logo) = &b.logo {
-                    ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(64.0, 64.0)));
-                }
-                ui.add_space(12.0);
-                ui.label(RichText::new("Renvo").font(medium(24.0)).color(p.text));
-                ui.label(RichText::new(format!("Versione {}", env!("CARGO_PKG_VERSION"))).font(mono(12.0)).color(p.muted));
-                ui.add_space(12.0);
-                ui.label(RichText::new("Motore Servo 0.9, nato in Mozilla Research e scritto in Rust. Filtri con adblock-rust di Brave. Distribuito con licenza MPL 2.0").color(p.text2).size(13.0));
-                ui.add_space(8.0);
-                ui.label(RichText::new("Nessuna telemetria. Privacy, licenze e codice sorgente:").color(p.muted).size(12.0));
-                ui.hyperlink_to(format!("github.com/{}", crate::update::REPO), format!("https://github.com/{}", crate::update::REPO));
-                ui.add_space(20.0);
-                if small_button(ui, p, "Chiudi", true).clicked() {
-                    close = true;
-                }
-            });
-        });
-    });
-    if close || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        b.overlays.about = false;
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // Primo avvio

@@ -466,6 +466,20 @@ impl WebViewDelegate for Shared {
 
         // Richieste secondarie: tracker e pubblicità.
         let Some(source) = webview.url() else { return };
+        // JavaScript bloccato per il sito della pagina (scudo, come in Brave).
+        let is_script = matches!(
+            format!("{:?}", request.destination).as_str(),
+            "Script" | "Worker" | "SharedWorker" | "ServiceWorker" | "AudioWorklet" | "PaintWorklet"
+        );
+        if is_script &&
+            self.settings
+                .borrow()
+                .scripts_blocked_for(source.host_str().unwrap_or_default())
+        {
+            self.shield.borrow_mut().record_script_block(webview.id());
+            load.intercept(WebResourceResponse::new(url)).cancel();
+            return;
+        }
         let request_type = privacy::request_type(&format!("{:?}", request.destination));
         let block = {
             let settings = self.settings.borrow();

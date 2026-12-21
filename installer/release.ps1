@@ -20,8 +20,16 @@ Set-Location $Root
 $Version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 Write-Host "Renvo $Version"
 
+# Windows PowerShell 5.1 tratta come errore tutto ciò che un programma scrive su stderr
+# (cargo ci scrive anche i messaggi normali): per i comandi esterni conta solo il codice d'uscita.
+function Invoke-Native([scriptblock]$Command) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { & $Command 2>&1 | ForEach-Object { "$_" } | Out-Host } finally { $ErrorActionPreference = $previous }
+}
+
 if (-not $SkipBuild) {
-    cargo build --release
+    Invoke-Native { cargo build --release }
     if ($LASTEXITCODE -ne 0) { throw "build fallita" }
 }
 
@@ -50,6 +58,6 @@ if ($NoPublish) { return }
 
 $Body = if ($Notes) { $Notes } else { "Renvo $Version" }
 $Body += "`n`nSHA-256 di $SetupName`: ``$Hash``"
-gh release create "v$Version" $Setup "dist\latest.json" --repo $Repo --title "Renvo $Version" --notes $Body
+Invoke-Native { gh release create "v$Version" $Setup "dist\latest.json" --repo $Repo --title "Renvo $Version" --notes $Body }
 if ($LASTEXITCODE -ne 0) { throw "release non pubblicata" }
 Write-Host "pubblicata: https://github.com/$Repo/releases/tag/v$Version"

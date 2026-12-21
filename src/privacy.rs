@@ -21,9 +21,13 @@ use crate::settings::{self, Settings};
 const EASYLIST: &[u8] = include_bytes!("../assets/filters/easylist.txt.gz");
 const EASYPRIVACY: &[u8] = include_bytes!("../assets/filters/easyprivacy.txt.gz");
 const UBO_PRIVACY: &[u8] = include_bytes!("../assets/filters/ubo-privacy.txt.gz");
+const FANBOY_SOCIAL: &[u8] = include_bytes!("../assets/filters/fanboy-social.txt.gz");
+const EASYLIST_COOKIE: &[u8] = include_bytes!("../assets/filters/easylist-cookie.txt.gz");
 
 /// Le liste, con l'indirizzo da cui aggiornarle.
-const LISTS: [(&str, &[u8], &str); 3] = [
+const LISTS: [(&str, &[u8], &str); 5] = [
+    ("fanboy-social", FANBOY_SOCIAL, "https://easylist.to/easylist/fanboy-social.txt"),
+    ("easylist-cookie", EASYLIST_COOKIE, "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"),
     ("easylist", EASYLIST, "https://easylist.to/easylist/easylist.txt"),
     ("easyprivacy", EASYPRIVACY, "https://easylist.to/easylist/easyprivacy.txt"),
     (
@@ -59,6 +63,8 @@ fn list_text(name: &str, embedded: &[u8]) -> String {
 pub struct Categories {
     pub trackers: bool,
     pub ads: bool,
+    pub social: bool,
+    pub cookie_notices: bool,
 }
 
 impl Categories {
@@ -66,11 +72,16 @@ impl Categories {
         Categories {
             trackers: settings.blocks_trackers(),
             ads: settings.blocks_ads(),
+            social: settings.block_social_embeds,
+            cookie_notices: settings.block_cookie_notices,
         }
     }
 
     fn key(self) -> String {
-        format!("t{}a{}", self.trackers as u8, self.ads as u8)
+        format!(
+            "t{}a{}s{}c{}",
+            self.trackers as u8, self.ads as u8, self.social as u8, self.cookie_notices as u8
+        )
     }
 
     fn lists(self) -> Vec<&'static str> {
@@ -80,6 +91,12 @@ impl Categories {
         }
         if self.trackers {
             lists.extend(["easyprivacy", "ubo-privacy"]);
+        }
+        if self.social {
+            lists.push("fanboy-social");
+        }
+        if self.cookie_notices {
+            lists.push("easylist-cookie");
         }
         lists
     }
@@ -194,6 +211,7 @@ pub struct PageStats {
     pub popups_blocked: u32,
     pub params_removed: u32,
     pub upgraded_to_https: bool,
+    pub scripts_blocked: u32,
 }
 
 impl PageStats {
@@ -205,7 +223,7 @@ impl PageStats {
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Totals {
     pub blocked: u64,
     pub popups: u64,
@@ -316,6 +334,11 @@ impl Shield {
             .unwrap_or(false)
     }
 
+    pub fn record_script_block(&mut self, id: WebViewId) {
+        self.page(id).scripts_blocked += 1;
+        self.totals.blocked += 1;
+    }
+
     pub fn record_block(&mut self, id: WebViewId, url: &Url) {
         let domain = display_domain(url);
         let page = self.page(id);
@@ -423,9 +446,58 @@ pub fn strip_tracking(url: &Url) -> Option<(Url, u32)> {
 /// Script eseguito in ogni pagina quando è attivo Global Privacy Control.
 /// Compatibilità: funzioni mancanti in Servo 0.9 che fanno fallire script interi.
 /// - `document.fonts.check`: la home di Google la chiama all'avvio.
-pub const COMPAT_SCRIPT: &str = "try{var f=document.fonts;if(f&&typeof f.check!=='function'){Object.getPrototypeOf(f).check=function(){return true};}}catch(e){}";
+pub const COMPAT_SCRIPT: &str = concat!(
+    "try{var f=document.fonts;if(f&&typeof f.check!=='function'){Object.getPrototypeOf(f).check=function(){return true};}}catch(e){}",
+    // requestIdleCallback: Servo non ce l'ha ancora; molte app (Twitch, React) lo usano.
+    "try{if(typeof window.requestIdleCallback!=='function'){window.requestIdleCallback=function(cb,o){var s=Date.now();",
+    "return setTimeout(function(){cb({didTimeout:false,timeRemaining:function(){return Math.max(0,50-(Date.now()-s))}})},1)};",
+    "window.cancelIdleCallback=function(id){clearTimeout(id)}}}catch(e){}",
+    // Ricerca Google: la barra fissa a sinistra (AI Mode, impostazioni) copre i risultati,
+    // perché Servo non applica lo spostamento che Google calcola per i browser maggiori.
+    // Se c'è una barra fissa stretta sul bordo sinistro, il contenuto si sposta della sua larghezza.
+    "(function(){if(!/(^|\\.)google\\.[a-z.]+$/.test(location.hostname)||location.pathname.indexOf('/search')!==0)return;",
+    "function fix(){var b=document.body;if(!b)return;var w=0,all=b.querySelectorAll('div');",
+    "for(var i=0;i<all.length&&i<4000;i++){var e=all[i];var c=getComputedStyle(e);if(c.position!=='fixed')continue;",
+    "var r=e.getBoundingClientRect();if(r.left<=1&&r.width>=32&&r.width<=96&&r.height>innerHeight*0.6)w=Math.max(w,r.width)}",
+    "var id='renvo-google-rail',st=document.getElementById(id);if(!w){if(st)st.remove();return}",
+    "if(!st){st=document.createElement('style');st.id=id;document.head.appendChild(st)}",
+    "var px=Math.ceil(w)+'px';st.textContent='#cnt,#appbar,#top_nav,#searchform,#botstuff,#footcnt,#fbar{margin-left:'+px+'!important;width:calc(100% - '+px+')!important;min-width:0!important;box-sizing:border-box!important}'}",
+    "addEventListener('load',function(){fix();setTimeout(fix,800);setTimeout(fix,2500)});addEventListener('resize',fix)})();",
+);
 
 pub const GPC_SCRIPT: &str = "try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:function(){return true},configurable:true,enumerable:true});}catch(e){}";
+
+/// Blocco di JavaScript come lo scudo di Brave. Lo script, inserito da Renvo prima di quelli
+/// della pagina, aggiunge in <head> una regola CSP `script-src 'none'` appena l'elemento esiste:
+/// gli script in linea e quelli esterni non partono. Le richieste di script esterni vengono
+/// fermate anche dalla rete (`load_web_resource`), quindi il blocco regge anche se la pagina
+/// non ha <head>. `rules` è l'elenco JSON {all, allow, block, off}.
+pub fn script_block_script(rules: &str) -> String {
+    format!(
+        "(function(){{var R={rules};var h=location.hostname;if(!h)return;function m(l){{for(var i=0;i<l.length;i++){{if(h===l[i]||h.endsWith('.'+l[i]))return true}}return false}}if(m(R.off))return;var on=R.all?!m(R.allow):m(R.block);if(!on)return;var done=false;function put(){{if(done)return true;var hd=document.head;if(!hd)return false;var e=document.createElement('meta');e.httpEquiv='Content-Security-Policy';e.content=\"script-src 'none'; worker-src 'none'\";hd.insertBefore(e,hd.firstChild);done=true;return true}}if(put())return;var o=new MutationObserver(function(){{if(put())o.disconnect()}});o.observe(document,{{childList:true,subtree:true}});}})();"
+    )
+}
+
+/// Seme casuale della sessione per le variazioni anti-fingerprinting.
+pub fn session_seed() -> u32 {
+    use std::sync::OnceLock;
+    static SEED: OnceLock<u32> = OnceLock::new();
+    *SEED.get_or_init(|| {
+        let mut h = DefaultHasher::new();
+        SystemTime::now().hash(&mut h);
+        std::process::id().hash(&mut h);
+        h.finish() as u32
+    })
+}
+
+/// Protezione rigorosa dal fingerprinting, sul modello del "farbling" di Brave: valori
+/// hardware generici e minime variazioni nelle letture di canvas, diverse per sito e sessione,
+/// così due siti non possono confrontare la stessa impronta. Non cambia nulla di visibile.
+pub fn farble_script(seed: u32) -> String {
+    format!(
+        "(function(){{try{{var s={seed};var h=location.hostname;for(var i=0;i<h.length;i++){{s=(s*31+h.charCodeAt(i))>>>0}}function r(){{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s}}function def(o,k,v){{try{{Object.defineProperty(o,k,{{get:function(){{return v}},configurable:true}})}}catch(e){{}}}}def(Navigator.prototype,'hardwareConcurrency',4);def(Navigator.prototype,'deviceMemory',8);def(Navigator.prototype,'plugins',[]);def(Navigator.prototype,'languages',['it-IT','it']);var P=CanvasRenderingContext2D&&CanvasRenderingContext2D.prototype;if(P&&P.getImageData){{var g=P.getImageData;P.getImageData=function(){{var d=g.apply(this,arguments);for(var i=0;i<d.data.length;i+=4096){{d.data[i]=d.data[i]^(r()&1)}}return d}}}}var C=HTMLCanvasElement.prototype;if(C.toDataURL){{var t=C.toDataURL;C.toDataURL=function(){{try{{var c=this.getContext('2d');if(c&&this.width&&this.height){{var x=r()%this.width,y=r()%this.height;var p=g.call(c,x,y,1,1);p.data[0]=p.data[0]^1;c.putImageData(p,x,y)}}}}catch(e){{}}return t.apply(this,arguments)}}}}}}catch(e){{}}}})();"
+    )
+}
 
 /// Raccoglie classi e id presenti nella pagina, per i filtri cosmetici generici.
 pub const COLLECT_CLASSES_SCRIPT: &str = "(function(){var c=new Set(),i=new Set();var all=document.querySelectorAll('[class],[id]');for(var k=0;k<all.length&&k<20000;k++){var e=all[k];if(e.id)i.add(e.id);if(e.classList)for(var j=0;j<e.classList.length;j++)c.add(e.classList[j]);}return JSON.stringify({c:Array.from(c).slice(0,8000),i:Array.from(i).slice(0,8000)});})()";
@@ -476,7 +548,7 @@ mod tests {
 
     #[test]
     fn engine_blocks_known_tracker() {
-        let engine = build_engine(Categories { trackers: true, ads: true });
+        let engine = build_engine(Categories { trackers: true, ads: true, social: false, cookie_notices: false });
         let req = Request::new(
             "https://www.google-analytics.com/analytics.js",
             "https://example.com/",

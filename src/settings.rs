@@ -70,6 +70,40 @@ impl SearchEngine {
     }
 }
 
+/// Dimensione del logo nella pagina iniziale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum LogoSize {
+    Nascosto,
+    Piccolo,
+    Medio,
+    #[default]
+    Grande,
+}
+
+impl LogoSize {
+    pub fn points(self) -> f32 {
+        match self {
+            LogoSize::Nascosto => 0.0,
+            LogoSize::Piccolo => 56.0,
+            LogoSize::Medio => 84.0,
+            LogoSize::Grande => 112.0,
+        }
+    }
+}
+
+/// Protezione dal fingerprinting, come negli Shields di Brave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum FingerprintMode {
+    /// Nessuna modifica.
+    Consenti,
+    /// Renvo si presenta come Firefox, il profilo più diffuso.
+    #[default]
+    Standard,
+    /// In più: valori hardware generici e piccole variazioni casuali nelle letture di
+    /// canvas e audio, diverse per ogni sito e sessione (come il "farbling" di Brave).
+    Rigoroso,
+}
+
 /// Protezione antitracciamento avanzata, come in Firefox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ProtectionLevel {
@@ -182,6 +216,17 @@ pub struct Settings {
     /// Scarica e installa da solo le nuove versioni (alla chiusura di Renvo).
     pub auto_update: bool,
 
+    // Personalizzazione della pagina iniziale
+    pub ntp_logo: LogoSize,
+    pub ntp_clock: bool,
+    pub ntp_top_sites: bool,
+    pub ntp_notes: bool,
+    pub ntp_note_text: String,
+
+    // Prestazioni
+    /// Pagine disegnate dalla scheda video (predefinito) o dal processore (WARP).
+    pub hardware_acceleration: bool,
+
     // Pagina iniziale
     pub home_mode: HomeMode,
     pub home_page: String,
@@ -207,6 +252,19 @@ pub struct Settings {
     pub custom_fingerprinting: bool,
     pub strip_tracking_params: bool,
     pub cosmetic_filtering: bool,
+    /// Blocca JavaScript su tutti i siti (salvo eccezioni), come lo scudo di Brave.
+    pub block_scripts: bool,
+    /// Siti con JavaScript consentito quando il blocco è attivo.
+    pub script_allowed_sites: BTreeSet<String>,
+    /// Siti con JavaScript bloccato anche quando il blocco generale è spento.
+    pub script_blocked_sites: BTreeSet<String>,
+    pub fingerprint_mode: FingerprintMode,
+    /// Pulsanti e riquadri di Facebook, X, LinkedIn e simili (lista Fanboy Social).
+    pub block_social_embeds: bool,
+    /// Banner dei cookie (EasyList Cookie List).
+    pub block_cookie_notices: bool,
+    /// Dimentica cookie e dati di un sito quando se ne chiude l'ultima scheda.
+    pub forget_sites_on_close: bool,
     pub global_privacy_control: bool,
     pub clear_on_exit: bool,
     pub block_popups: bool,
@@ -242,6 +300,12 @@ impl Default for Settings {
             close_window_with_last_tab: false,
             sleep_tabs_after_min: 15,
             auto_update: true,
+            ntp_logo: LogoSize::Grande,
+            ntp_clock: true,
+            ntp_top_sites: true,
+            ntp_notes: false,
+            ntp_note_text: String::new(),
+            hardware_acceleration: true,
             home_mode: HomeMode::Renvo,
             home_page: String::new(),
             new_tab_mode: NewTabMode::Renvo,
@@ -262,6 +326,13 @@ impl Default for Settings {
             custom_fingerprinting: true,
             strip_tracking_params: true,
             cosmetic_filtering: true,
+            block_scripts: false,
+            script_allowed_sites: BTreeSet::new(),
+            script_blocked_sites: BTreeSet::new(),
+            fingerprint_mode: FingerprintMode::Standard,
+            block_social_embeds: false,
+            block_cookie_notices: false,
+            forget_sites_on_close: false,
             global_privacy_control: true,
             clear_on_exit: false,
             block_popups: true,
@@ -361,7 +432,28 @@ impl Settings {
     }
 
     pub fn reduces_fingerprinting(&self) -> bool {
-        self.protection != ProtectionLevel::Personalizzata || self.custom_fingerprinting
+        self.fingerprint_mode != FingerprintMode::Consenti &&
+            (self.protection != ProtectionLevel::Personalizzata || self.custom_fingerprinting)
+    }
+
+    /// Regole del blocco di JavaScript per lo script iniettato nelle pagine.
+    pub fn script_rules_json(&self) -> String {
+        serde_json::json!({
+            "all": self.shield && self.block_scripts,
+            "allow": self.script_allowed_sites,
+            "block": if self.shield { self.script_blocked_sites.iter().cloned().collect::<Vec<_>>() } else { Vec::new() },
+            "off": self.shield_off_sites,
+        })
+        .to_string()
+    }
+
+    /// JavaScript bloccato su questo sito?
+    pub fn scripts_blocked_for(&self, host: &str) -> bool {
+        if !self.shield_on_for(host) {
+            return false;
+        }
+        let matches = |set: &BTreeSet<String>| set.iter().any(|h| host == h || host.ends_with(&format!(".{h}")));
+        if self.block_scripts { !matches(&self.script_allowed_sites) } else { matches(&self.script_blocked_sites) }
     }
 
     pub fn https_upgrade(&self, private: bool) -> bool {

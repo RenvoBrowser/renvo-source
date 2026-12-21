@@ -34,8 +34,8 @@ La **finestra anonima** non scrive niente su disco: alla chiusura non resta trac
    GitHub riceve l'indirizzo IP e l'intestazione `Renvo/<versione>`. Si disattiva in
    Impostazioni › Generale › Aggiornamenti di Renvo. Informativa di GitHub:
    <https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement>
-2. **Aggiornamento delle liste di filtri** (EasyList su `easylist.to`, uBlock Origin su
-   `raw.githubusercontent.com`): le liste per bloccare tracker e pubblicità vengono riscaricate
+2. **Aggiornamento delle liste di filtri** (EasyList, EasyPrivacy e Fanboy Social su `easylist.to`,
+   EasyList Cookie su `secure.fanboy.co.nz`, uBlock Origin su `raw.githubusercontent.com`): le liste per bloccare tracker e pubblicità vengono riscaricate
    periodicamente. I server ricevono l'indirizzo IP. Non avviene nella finestra anonima.
 3. **Suggerimenti di ricerca** (il motore di ricerca che hai scelto): mentre scrivi nella barra
    degli indirizzi, il testo viene inviato al motore per avere i suggerimenti, come in Firefox.

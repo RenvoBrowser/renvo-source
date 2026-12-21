@@ -1,6 +1,6 @@
 [package]
 name = "renvo"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Renvo: browser leggero in Rust basato su Servo, con blocco di tracker e pop-up"
 license = "MPL-2.0"
@@ -47,6 +47,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 log = "0.4"
 sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 servo = { version = "=0.9.0", default-features = false, features = ["no-wgl"] }
@@ -66,3 +67,9 @@ strip = true
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+
+# Copia di servo-paint-api 0.9.0 (MPL-2.0, The Servo Project Developers) con una sola
+# modifica, segnata nel codice: il rendering software (WARP) quando l'accelerazione
+# hardware è disattivata nelle impostazioni.
+[patch.crates-io]
+servo-paint-api = { path = "patches/servo-paint-api" }

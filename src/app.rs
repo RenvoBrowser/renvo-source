@@ -80,6 +80,8 @@ pub struct Tab {
     pub url: Option<Url>,
     pub title: String,
     pub favicon: Option<egui::TextureHandle>,
+    /// Sito a cui appartiene l'icona: cambiando sito l'icona vecchia sparisce.
+    pub favicon_host: Option<String>,
     pub last_active: Instant,
     pub crashed: Option<String>,
 }
@@ -95,6 +97,7 @@ impl Tab {
             url: None,
             title: String::new(),
             favicon: None,
+            favicon_host: None,
             last_active: Instant::now(),
             crashed: None,
         }
@@ -174,7 +177,8 @@ pub struct Overlays {
     /// Elenco di eccezioni aperto sopra le impostazioni.
     pub exceptions: Option<ExceptionList>,
     pub settings_query: String,
-    pub about: bool,
+    /// Pannello del lucchetto: connessione, JavaScript, permessi e dati del sito.
+    pub site_info: bool,
 }
 
 pub struct Browser {
@@ -190,6 +194,8 @@ pub struct Browser {
     pub content_rect: egui::Rect,
     /// Zone dove l'interfaccia copre la pagina: il mouse lì non va a Servo.
     pub blocking_rects: Vec<egui::Rect>,
+    /// Script di Renvo attivi nel gestore dei contenuti utente.
+    pub user_scripts: Vec<Rc<UserScript>>,
     pub modal: bool,
     pub overlays: Overlays,
     pub controls: Vec<(WebViewId, EmbedderControl)>,
@@ -303,6 +309,20 @@ impl Browser {
             self.controls.retain(|(id, _)| *id != webview.id());
             self.permissions.retain(|(id, _)| *id != webview.id());
         }
+        // "Dimentica il sito": chiusa l'ultima scheda di un sito, via cookie e archiviazione.
+        if self.settings().forget_sites_on_close &&
+            let Some(host) = tab.current_url().and_then(|u| u.host_str().map(str::to_owned))
+        {
+            let base = host.trim_start_matches("www.").to_owned();
+            let still_open = self.tabs.iter().any(|t| {
+                t.current_url()
+                    .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned()))
+                    .is_some_and(|h| h == base)
+            });
+            if !still_open {
+                self.clear_site(&host);
+            }
+        }
         drop(tab);
         if self.tabs.is_empty() {
             self.tabs.push(Tab::empty());
@@ -356,9 +376,13 @@ impl Browser {
             Some(home) => self.navigate(&home),
             None => {
                 let tab = &mut self.tabs[self.active];
-                tab.webview = None;
+                if let Some(w) = tab.webview.take() {
+                    self.shared.forget(w.id());
+                }
                 tab.url = None;
                 tab.title.clear();
+                tab.favicon = None;
+                tab.favicon_host = None;
                 self.location.clear();
                 self.focus_location = true;
             },
@@ -451,9 +475,14 @@ impl Browser {
         if privacy::Categories::from_settings(&after) != privacy::Categories::from_settings(before) {
             self.rebuild_engine();
         }
-        if after.global_privacy_control != before.global_privacy_control {
+        if after.global_privacy_control != before.global_privacy_control ||
+            after.script_rules_json() != before.script_rules_json() ||
+            after.fingerprint_mode != before.fingerprint_mode ||
+            after.shield != before.shield
+        {
             self.install_user_content();
         }
+
         if after.reduces_fingerprinting() != before.reduces_fingerprinting() {
             let ua = if after.reduces_fingerprinting() {
                 COMMON_USER_AGENT.to_owned()
@@ -477,12 +506,31 @@ impl Browser {
         });
     }
 
+    /// Script inseriti da Renvo in ogni pagina. Il gestore resta lo stesso per tutta la
+    /// sessione: cambiando gli script, anche le schede già aperte li ricevono al prossimo
+    /// caricamento, senza perdere la cronologia.
     fn install_user_content(&mut self) {
-        let manager = Rc::new(UserContentManager::new(&self.servo));
+        let existing = self.shared.user_content.borrow().clone();
+        let manager = existing.unwrap_or_else(|| Rc::new(UserContentManager::new(&self.servo)));
+        for old in self.user_scripts.drain(..) {
+            manager.remove_script(old);
+        }
+        let settings = self.settings().clone();
         // Piccole funzioni che Servo non ha ancora e che i siti chiamano senza controllare.
-        manager.add_script(Rc::new(UserScript::new(privacy::COMPAT_SCRIPT.to_owned(), None)));
-        if self.settings().global_privacy_control {
-            manager.add_script(Rc::new(UserScript::new(privacy::GPC_SCRIPT.to_owned(), None)));
+        let mut sources = vec![privacy::COMPAT_SCRIPT.to_owned()];
+        if settings.global_privacy_control {
+            sources.push(privacy::GPC_SCRIPT.to_owned());
+        }
+        if settings.shield && (settings.block_scripts || !settings.script_blocked_sites.is_empty()) {
+            sources.push(privacy::script_block_script(&settings.script_rules_json()));
+        }
+        if settings.shield && settings.fingerprint_mode == crate::settings::FingerprintMode::Rigoroso {
+            sources.push(privacy::farble_script(privacy::session_seed()));
+        }
+        for source in sources {
+            let script = Rc::new(UserScript::new(source, None));
+            manager.add_script(script.clone());
+            self.user_scripts.push(script);
         }
         *self.shared.user_content.borrow_mut() = Some(manager);
     }
@@ -533,6 +581,15 @@ impl Browser {
                 self.history.set_title(&url, &title);
             }
         }
+    }
+
+    /// Cancella cookie e archiviazione di un sito (lucchetto, "Dimentica il sito").
+    pub fn clear_site(&self, host: &str) {
+        if host.is_empty() {
+            return;
+        }
+        let base = host.trim_start_matches("www.");
+        self.servo.site_data_manager().clear_site_data(&[host, base], servo::StorageType::all());
     }
 
     pub fn clear_history(&mut self) {
@@ -629,6 +686,7 @@ impl Browser {
                 UiEvent::FaviconChanged(id) => {
                     if let Some(index) = self.tab_index(id) {
                         let tab = &mut self.tabs[index];
+                        tab.favicon_host = tab.current_url().and_then(|u| u.host_str().map(str::to_owned));
                         tab.favicon = tab
                             .webview
                             .as_ref()
@@ -636,6 +694,16 @@ impl Browser {
                             .map(|img| ctx.load_texture(format!("fav-{id:?}"), img, Default::default()));
                     }
                 },
+            }
+        }
+        // Icona di un altro sito (es. Google dopo essere tornati alla pagina iniziale): via.
+        for tab in &mut self.tabs {
+            if tab.favicon.is_some() {
+                let host = tab.current_url().and_then(|u| u.host_str().map(str::to_owned));
+                if host.is_none() || host != tab.favicon_host {
+                    tab.favicon = None;
+                    tab.favicon_host = None;
+                }
             }
         }
         if let Some((_, at)) = self.popup_notice &&
@@ -727,9 +795,19 @@ impl App {
         let display = event_loop.display_handle().expect("display handle");
         let handle = window.window_handle().expect("window handle");
         let size = window.inner_size();
-        let window_rc = Rc::new(
-            WindowRenderingContext::new(display, handle, size).expect("contesto di rendering"),
-        );
+        // Accelerazione hardware spenta: Direct3D usa WARP, il renderer software di Windows.
+        // Se la scheda video non riesce a creare il contesto, si riprova in software.
+        if !settings.hardware_acceleration {
+            // SAFETY: siamo all'avvio, prima che partano i thread che leggono l'ambiente.
+            unsafe { std::env::set_var("RENVO_SOFTWARE_RENDER", "1") };
+        }
+        let context = WindowRenderingContext::new(display, handle, size).or_else(|error| {
+            log::warn!("contesto hardware non disponibile ({error:?}), uso il rendering software");
+            // SAFETY: come sopra, nessun altro thread legge l'ambiente in questo momento.
+            unsafe { std::env::set_var("RENVO_SOFTWARE_RENDER", "1") };
+            WindowRenderingContext::new(display, handle, size)
+        });
+        let window_rc = Rc::new(context.expect("contesto di rendering"));
         window_rc.make_current().expect("contesto corrente");
         let offscreen = Rc::new(window_rc.offscreen_context(size));
 
@@ -831,6 +909,7 @@ impl App {
             clear_egui_focus: false,
             content_rect: egui::Rect::NOTHING,
             blocking_rects: Vec::new(),
+            user_scripts: Vec::new(),
             modal: false,
             overlays: Overlays {
                 onboarding: (!settings.onboarded && !private).then_some(0),
@@ -997,6 +1076,14 @@ impl Running {
 
         window_rc.prepare_for_rendering();
         egui.paint(window);
+        // Prove dell'interfaccia: RENVO_SHOT_DIR/shot.req contiene il nome del file da salvare.
+        if self.capture.is_none() &&
+            let Some(dir) = std::env::var_os("RENVO_SHOT_DIR").map(std::path::PathBuf::from) &&
+            let Ok(name) = std::fs::read_to_string(dir.join("shot.req"))
+        {
+            let _ = std::fs::remove_file(dir.join("shot.req"));
+            self.capture = Some(dir.join(name.trim()));
+        }
         if let Some(path) = self.capture.take() {
             let size = window.inner_size();
             let rect = euclid::default::Box2D::from_size(Size2D::new(size.width as i32, size.height as i32));
@@ -1292,6 +1379,74 @@ impl Running {
         }
     }
 
+    /// Prove dell'interfaccia: comandi in RENVO_SHOT_DIR/input.req, uno per riga
+    /// (`move x y`, `click x y`, `rclick x y`, `wheel righe`, `text parole`, `key Enter`),
+    /// passati alla finestra come eventi veri. Coordinate in pixel fisici.
+    fn scripted_input(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(dir) = std::env::var_os("RENVO_SHOT_DIR").map(std::path::PathBuf::from) else { return };
+        let req = dir.join("input.req");
+        let Ok(text) = std::fs::read_to_string(&req) else { return };
+        let _ = std::fs::remove_file(&req);
+        // SAFETY: DeviceId::dummy serve proprio a creare eventi sintetici.
+        let device_id = unsafe { winit::event::DeviceId::dummy() };
+        for line in text.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            let num = |i: usize| parts.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            match parts.first().copied() {
+                Some(cmd @ ("move" | "click" | "rclick" | "mclick")) => {
+                    let position = winit::dpi::PhysicalPosition::new(num(1), num(2));
+                    self.on_window_event(event_loop, WindowEvent::CursorMoved { device_id, position });
+                    let button = match cmd {
+                        "rclick" => Some(MouseButton::Right),
+                        "mclick" => Some(MouseButton::Middle),
+                        "click" => Some(MouseButton::Left),
+                        _ => None,
+                    };
+                    if let Some(button) = button {
+                        for state in [ElementState::Pressed, ElementState::Released] {
+                            self.on_window_event(event_loop, WindowEvent::MouseInput { device_id, state, button });
+                        }
+                    }
+                },
+                Some(cmd @ ("press" | "release")) => {
+                    let position = winit::dpi::PhysicalPosition::new(num(1), num(2));
+                    self.on_window_event(event_loop, WindowEvent::CursorMoved { device_id, position });
+                    let state = if cmd == "press" { ElementState::Pressed } else { ElementState::Released };
+                    self.on_window_event(event_loop, WindowEvent::MouseInput { device_id, state, button: MouseButton::Left });
+                },
+                Some("wheel") => {
+                    let delta = MouseScrollDelta::LineDelta(0.0, num(1) as f32);
+                    let phase = winit::event::TouchPhase::Moved;
+                    self.on_window_event(event_loop, WindowEvent::MouseWheel { device_id, delta, phase });
+                },
+                Some("text") => {
+                    let t = line.trim_start().strip_prefix("text").unwrap_or("").trim_start().to_owned();
+                    self.egui.egui_winit.egui_input_mut().events.push(egui::Event::Text(t));
+                },
+                Some("key") => {
+                    let key = match parts.get(1).copied() {
+                        Some("Enter") => egui::Key::Enter,
+                        Some("Escape") => egui::Key::Escape,
+                        Some("Tab") => egui::Key::Tab,
+                        Some("Down") => egui::Key::ArrowDown,
+                        _ => continue,
+                    };
+                    for pressed in [true, false] {
+                        self.egui.egui_winit.egui_input_mut().events.push(egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                },
+                _ => {},
+            }
+        }
+        self.window.request_redraw();
+    }
+
     fn maintenance(&mut self) {
         if self.last_maintenance.elapsed() < Duration::from_secs(30) {
             return;
@@ -1407,6 +1562,10 @@ impl ApplicationHandler<AppEvent> for App {
         let mut idle = Duration::from_secs(30);
         if let Some(running) = &mut self.running {
             running.maintenance();
+            if std::env::var_os("RENVO_SHOT_DIR").is_some() {
+                running.scripted_input(event_loop);
+                idle = Duration::from_millis(100);
+            }
             if crate::probe::active() {
                 running.browser.servo.spin_event_loop();
                 match crate::probe::tick(running.browser.active_webview()) {

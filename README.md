@@ -4,7 +4,11 @@ Browser leggero per Windows scritto in Rust, sul motore **Servo** (nato in Mozil
 blocco di tracker, pubblicità e pop-up integrato e un'interfaccia che riprende le abitudini di Firefox.
 
 - Blocco tracker e pubblicità con le liste EasyList, EasyPrivacy e uBlock Origin (motore adblock-rust di Brave)
+- Scudi come in Brave: blocco di JavaScript (per tutti i siti o sito per sito), protezione dal fingerprinting standard o rigorosa, pulsanti social, banner dei cookie, "dimentica il sito" alla chiusura
 - Pulizia dei parametri di tracciamento, Global Privacy Control, HTTPS automatico con ritorno a HTTP se il sito non lo supporta
+- Pannello del lucchetto con connessione, JavaScript, pop-up, permessi ed eliminazione dei dati del sito
+- Pagina iniziale con logo, ricerca e widget (orologio, siti più visitati, nota veloce, riepilogo protezioni)
+- Accelerazione hardware attivabile o disattivabile (rendering software WARP)
 - Finestra anonima, temi e colore d'accento, suggerimenti nella barra degli indirizzi
 - Nessuna telemetria
 - Aggiornamenti automatici dalle release di questo repository (si possono spegnere)
@@ -18,6 +22,15 @@ Impostazioni di Windows › App.
 L'installer non ha ancora una firma digitale, perciò Windows SmartScreen può mostrare
 "Windows ha protetto il PC": scegli *Ulteriori informazioni › Esegui comunque*. Puoi verificare
 il file confrontando la sua impronta SHA-256 con quella in `latest.json`, nella stessa release.
+
+## Limiti noti
+
+- **Video e audio**: Servo 0.9 compilato senza backend multimediale non riproduce audio né video.
+  YouTube, Twitch e simili si aprono e si navigano, ma il lettore non parte: servono le Media
+  Source Extensions, che Servo non ha ancora.
+- **Contenuti protetti (DRM)**: Netflix, Disney+, Spotify Premium e simili richiedono Widevine,
+  un modulo chiuso di Google concesso solo su licenza. Un browser open source come Renvo non può
+  includerlo.
 
 ## Compilare
 

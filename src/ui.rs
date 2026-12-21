@@ -108,12 +108,25 @@ pub(crate) fn menu_row(ui: &mut Ui, p: &Palette, glyph: char, label: &str, keys:
     if t > 0.0 {
         ui.painter().rect_filled(rect, 6, p.raised.gamma_multiply(t));
     }
-    let painter = ui.painter();
+    let painter = ui.painter().clone();
     painter.text(pos2(rect.left() + 18.0, rect.center().y), Align2::CENTER_CENTER, glyph, FontId::new(16.0, theme::icons()), p.text2.lerp_to_gamma(p.text, t));
-    painter.text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.0), p.text);
+    // Scorciatoia a destra come tasti singoli; l'etichetta si ferma prima, così non si
+    // sovrappongono mai, qualunque sia la larghezza del menu.
+    let mut label_right = rect.right() - 10.0;
     if let Some(keys) = keys {
-        painter.text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, keys, mono(12.0), p.muted);
+        let mut x = rect.right() - 10.0;
+        for key in keys.split(' ').rev() {
+            let g = painter.layout_no_wrap(key.to_owned(), mono(11.0), p.muted);
+            let w = g.size().x + 10.0;
+            let cap = Rect::from_min_size(pos2(x - w, rect.center().y - 10.0), vec2(w, 20.0));
+            painter.rect_stroke(cap, 4, Stroke::new(1.0_f32, p.hairline), StrokeKind::Inside);
+            painter.galley(pos2(cap.left() + 5.0, cap.center().y - g.size().y / 2.0), g, p.muted);
+            x = cap.left() - 4.0;
+        }
+        label_right = x - 8.0;
     }
+    let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(label_right, rect.bottom()));
+    painter.with_clip_rect(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.0), p.text);
     response
 }
 
@@ -206,17 +219,17 @@ pub fn draw(b: &mut Browser, ui: &mut Ui) {
     b.modal = b.overlays.onboarding.is_some() ||
         b.overlays.settings ||
         b.overlays.clear_dialog ||
-        b.overlays.about ||
         has_dialog(b);
 
     // Le dissolvenze dei pannelli si aggiornano a ogni fotogramma, anche a pannello chiuso,
     // così riaprendolo l'animazione riparte da zero.
     let ctx = ui.ctx().clone();
-    fade(&ctx, "anim-menu", b.overlays.menu, 0.16);
-    fade(&ctx, "anim-shield", b.overlays.shield, 0.16);
+    // Pannelli a comparsa: restano disegnati finché la dissolvenza d'uscita non finisce.
+    let menu_anim = fade(&ctx, "anim-menu", b.overlays.menu, 0.18);
+    let shield_anim = fade(&ctx, "anim-shield", b.overlays.shield, 0.18);
+    let site_anim = fade(&ctx, "anim-site-info", b.overlays.site_info, 0.18);
     fade(&ctx, "anim-settings", b.overlays.settings, 0.2);
     fade(&ctx, "anim-clear", b.overlays.clear_dialog, 0.2);
-    fade(&ctx, "anim-about", b.overlays.about, 0.2);
     fade(&ctx, "anim-onboarding", b.overlays.onboarding.is_some(), 0.24);
 
     if b.clear_egui_focus {
@@ -259,10 +272,13 @@ pub fn draw(b: &mut Browser, ui: &mut Ui) {
     suggestions(b, ui, &p);
     popup_notice(b, ui, &p);
     update_notice(b, ui, &p);
-    if b.overlays.shield {
+    if shield_anim > 0.0 {
         shield_panel(b, ui, &p);
     }
-    if b.overlays.menu {
+    if site_anim > 0.0 {
+        site_info_panel(b, ui, &p);
+    }
+    if menu_anim > 0.0 {
         main_menu(b, ui, &p);
     }
     page_controls(b, ui, &p);
@@ -271,9 +287,6 @@ pub fn draw(b: &mut Browser, ui: &mut Ui) {
     }
     if b.overlays.clear_dialog {
         crate::prefs::clear_data_dialog(b, ui, &p);
-    }
-    if b.overlays.about {
-        crate::prefs::about_dialog(b, ui, &p);
     }
     if b.overlays.onboarding.is_some() {
         crate::prefs::onboarding(b, ui, &p);
@@ -489,13 +502,17 @@ fn tab_strip(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             }
             if show_close {
                 let cr = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(20.0, 20.0));
-                let close_resp = ui.interact(cr, Id::new(("tab-close", tab.uid)), Sense::click());
+                // Anche "trascinabile": così un pixel di movimento durante il clic non viene
+                // preso dalla scheda come inizio di un trascinamento, che annullava la chiusura.
+                let close_resp = ui.interact(cr, Id::new(("tab-close", tab.uid)), Sense::click_and_drag());
                 let ct = fade(&ctx, ("tab-close-hover", tab.uid), close_resp.hovered(), 0.1);
                 if ct > 0.0 {
                     ui.painter().rect_filled(cr, 4, p.raised.gamma_multiply(ct));
                 }
                 ui.painter().text(cr.center(), Align2::CENTER_CENTER, ic::CLOSE, FontId::new(14.0, theme::icons()), p.muted.lerp_to_gamma(p.text, ct));
-                if close_resp.clicked() {
+                let released_inside = close_resp.drag_stopped() &&
+                    close_resp.interact_pointer_pos().is_some_and(|pos| cr.expand(4.0).contains(pos));
+                if close_resp.clicked() || released_inside {
                     close = Some(i);
                 }
             }
@@ -647,9 +664,22 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
         Some("http") => (ic::LOCK_OPEN, p.negative, "Connessione non cifrata"),
         _ => (ic::SEARCH, p.muted, "Cerca o scrivi un indirizzo"),
     };
-    let left = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(20.0, 20.0));
-    ui.painter().text(left.center(), Align2::CENTER_CENTER, glyph, FontId::new(14.0, theme::icons()), color);
-    ui.interact(left, Id::new("lock-hint"), Sense::hover()).on_hover_text(hint);
+    let left = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(26.0, 26.0));
+    let web_page = url.as_ref().is_some_and(|u| matches!(u.scheme(), "http" | "https"));
+    // Il lucchetto apre le informazioni sul sito, come in Firefox.
+    let lock = ui.interact(left, Id::new("lock-hint"), if web_page { Sense::click_and_drag() } else { Sense::hover() });
+    let lt = fade(&ctx, "lock-hover", web_page && (lock.hovered() || b.overlays.site_info), 0.1);
+    if lt > 0.0 {
+        ui.painter().rect_filled(left, 6, p.hover.gamma_multiply(lt));
+    }
+    ui.painter().text(left.center(), Align2::CENTER_CENTER, glyph, FontId::new(14.0, theme::icons()), color.lerp_to_gamma(p.text, lt * 0.5));
+    if web_page && (lock.clicked() || (lock.drag_stopped() && lock.hovered())) {
+        b.overlays.site_info = !b.overlays.site_info;
+        b.overlays.shield = false;
+        b.overlays.menu = false;
+    }
+    ctx.data_mut(|d| d.insert_temp(Id::new("lock-anchor"), left));
+    lock.on_hover_text(if web_page { format!("{hint}: informazioni sul sito") } else { hint.to_owned() });
 
     // Scudo con contatore: il segno distintivo di Renvo. Il numero sale contando.
     let host = url.as_ref().and_then(|u| u.host_str()).unwrap_or_default().to_owned();
@@ -666,7 +696,7 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
         let uid = b.active_tab().uid;
         let shown = ctx.animate_value_with_time(Id::new(("shield-count", uid)), blocked as f32, dur(&ctx, 0.4)).round() as u64;
         let chip = Rect::from_min_size(pos2(rect.right() - shield_w - 2.0, rect.top() + 3.0), vec2(shield_w, 26.0));
-        let resp = ui.interact(chip, Id::new("shield-chip"), Sense::click());
+        let resp = ui.interact(chip, Id::new("shield-chip"), Sense::click_and_drag());
         let ht = fade(&ctx, "shield-chip-hover", resp.hovered() || b.overlays.shield, 0.12);
         if ht > 0.0 {
             ui.painter().rect_filled(chip, 6, p.hover.gamma_multiply(ht));
@@ -675,9 +705,10 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
         ui.painter().text(pos2(chip.left() + 16.0, chip.center().y), Align2::CENTER_CENTER, g, FontId::new(15.0, theme::icons()), gc);
         let count = if shield_on { shown.min(999).to_string() } else { "off".into() };
         ui.painter().text(pos2(chip.left() + 30.0, chip.center().y), Align2::LEFT_CENTER, count, mono(12.0), if shield_on { p.text2 } else { p.muted });
-        if resp.clicked() {
+        if resp.clicked() || (resp.drag_stopped() && resp.hovered()) {
             b.overlays.shield = !b.overlays.shield;
             b.overlays.menu = false;
+            b.overlays.site_info = false;
         }
         let tip = if shield_on {
             format!("Protezione attiva: {blocked} richieste bloccate su questa pagina")
@@ -1012,13 +1043,41 @@ fn permission_bar(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     }
 }
 
+/// Giorni e mesi in italiano per il widget dell'orologio.
+const GIORNI: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
+const MESI: [&str; 12] = [
+    "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
+    "novembre", "dicembre",
+];
+
+/// Siti più visitati, uno per dominio, dalla cronologia locale.
+fn top_sites(b: &Browser, max: usize) -> Vec<(String, String)> {
+    let mut list: Vec<&crate::suggest::Visit> = b.history.entries.iter().collect();
+    list.sort_by(|a, b| b.visits.cmp(&a.visits).then(b.last.cmp(&a.last)));
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for visit in list {
+        let Ok(url) = url::Url::parse(&visit.url) else { continue };
+        if !matches!(url.scheme(), "http" | "https") {
+            continue;
+        }
+        let domain = crate::privacy::display_domain(&url);
+        if domain.is_empty() || !seen.insert(domain.clone()) {
+            continue;
+        }
+        let origin = format!("{}://{}/", url.scheme(), url.host_str().unwrap_or_default());
+        out.push((domain, origin));
+        if out.len() == max {
+            break;
+        }
+    }
+    out
+}
+
 fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
     ui.painter().rect_filled(rect, 0, p.bg);
-    let (show_search, show_keys, show_stats, blank) = {
-        let s = b.settings();
-        (s.ntp_search, s.ntp_shortcuts, s.ntp_stats, s.new_tab_mode == crate::settings::NewTabMode::Vuota)
-    };
-    if blank {
+    let s = b.settings().clone();
+    if s.new_tab_mode == crate::settings::NewTabMode::Vuota {
         if b.focus_location && !b.modal {
             b.focus_location = false;
             b.focus_address = true;
@@ -1026,39 +1085,65 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
         }
         return;
     }
-    let width = 560.0_f32.min(rect.width() - 48.0);
-    let enter = since(ui.ctx(), b.active_tab().born, 0.32);
-    let top = rect.top() + (rect.height() * 0.28).max(48.0) + (1.0 - enter) * 12.0;
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(rect.center().x - width / 2.0, top), vec2(width, rect.height())))
-        .layout(Layout::top_down(Align::Center)));
+    let enter = since(ui.ctx(), b.active_tab().born, 0.36);
+    let rise = (1.0 - enter) * 16.0;
+
+    // Orologio e data, in alto a sinistra, discreti.
+    if s.ntp_clock {
+        let now = chrono::Local::now();
+        use chrono::{Datelike, Timelike};
+        let time = format!("{:02}:{:02}", now.hour(), now.minute());
+        let date = format!(
+            "{} {} {}",
+            GIORNI[now.weekday().num_days_from_monday() as usize],
+            now.day(),
+            MESI[now.month0() as usize]
+        );
+        let origin = pos2(rect.left() + 32.0, rect.top() + 28.0 + rise * 0.5);
+        let painter = ui.painter().clone().with_layer_id(ui.layer_id());
+        let alpha = enter;
+        painter.text(origin, Align2::LEFT_TOP, time, mono(30.0), p.text.gamma_multiply(alpha));
+        painter.text(origin + vec2(2.0, 42.0), Align2::LEFT_TOP, date, FontId::proportional(13.0), p.muted.gamma_multiply(alpha));
+        // si aggiorna al cambio del minuto, senza ridisegnare di continuo
+        let secs_left = 60 - now.second() as u64;
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(secs_left.max(1)));
+    }
+
+    let width = 640.0_f32.min(rect.width() - 64.0);
+    let logo_side = s.ntp_logo.points();
+    let top = rect.top() + (rect.height() * if logo_side > 90.0 { 0.16 } else { 0.24 }).max(40.0) + rise;
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(pos2(rect.center().x - width / 2.0, top), vec2(width, rect.bottom() - top)))
+            .layout(Layout::top_down(Align::Center)),
+    );
     let ui = &mut child;
     ui.set_opacity(enter);
 
-    if let Some(logo) = &b.logo {
-        ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(56.0, 56.0)));
+    if logo_side > 0.0 && let Some(logo) = &b.logo {
+        ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(logo_side, logo_side)));
+        ui.add_space(if logo_side > 90.0 { 32.0 } else { 24.0 });
     }
-    ui.add_space(24.0);
-    if !show_search && b.focus_location && !b.modal {
-        b.focus_location = false;
-        b.focus_address = true;
-        ui.ctx().request_repaint();
-    }
-    if show_search {
-    // campo di ricerca grande
-    let (field, _) = ui.allocate_exact_size(vec2(width, 48.0), Sense::hover());
+
+    // La barra di ricerca c'è sempre, con ogni tema: è il cuore della pagina.
+    let (field, _) = ui.allocate_exact_size(vec2(width, 52.0), Sense::hover());
     let id = Id::new("newtab-search");
     let focused = ui.ctx().memory(|m| m.has_focus(id));
-    ui.painter().rect_filled(field, 12, p.raised);
-    ui.painter().rect_stroke(field, 12, Stroke::new(1.0_f32, if focused { p.accent.gamma_multiply(0.7) } else { p.hairline }), StrokeKind::Inside);
-    ui.painter().text(pos2(field.left() + 22.0, field.center().y), Align2::CENTER_CENTER, ic::SEARCH, FontId::new(16.0, theme::icons()), p.muted);
-    let engine = b.settings().search;
-    let inner = Rect::from_min_max(pos2(field.left() + 44.0, field.top()), pos2(field.right() - 16.0, field.bottom()));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
-    let resp = child.add(
+    let hover = ui.rect_contains_pointer(field);
+    let lift = fade(ui.ctx(), "ntp-search-hover", hover || focused, 0.12);
+    ui.painter().rect_filled(field, 14, p.raised.lerp_to_gamma(p.hover, lift * 0.6));
+    let border = if focused { p.accent.gamma_multiply(0.8) } else { p.hairline.lerp_to_gamma(p.muted, lift * 0.35) };
+    ui.painter().rect_stroke(field, 14, Stroke::new(1.0_f32, border), StrokeKind::Inside);
+    ui.painter().text(pos2(field.left() + 24.0, field.center().y), Align2::CENTER_CENTER, ic::SEARCH, FontId::new(17.0, theme::icons()), p.muted);
+    let engine = s.search;
+    let inner = Rect::from_min_max(pos2(field.left() + 48.0, field.top()), pos2(field.right() - 16.0, field.bottom()));
+    let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
+    let resp = field_ui.add(
         egui::TextEdit::singleline(&mut b.new_tab_query)
             .id(id)
             .frame(Frame::NONE)
             .font(FontId::proportional(16.0))
+            .text_color(p.text)
             .hint_text(RichText::new(format!("Cerca con {} o scrivi un indirizzo", engine.label())).color(p.muted))
             .desired_width(inner.width())
             .vertical_align(Align::Center),
@@ -1088,50 +1173,116 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
         b.navigate(&q);
     }
 
+    if s.ntp_shortcuts {
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let hints: [(&str, &str); 3] = [("Ctrl L", "indirizzo"), ("Ctrl T", "nuova scheda"), ("Ctrl Maiusc P", "finestra anonima")];
+            let total: f32 = 316.0;
+            ui.add_space(((width - total) / 2.0).max(0.0));
+            for (keys, label) in hints {
+                keycap(ui, p, keys);
+                ui.label(RichText::new(label).color(p.muted).size(12.0));
+                ui.add_space(8.0);
+            }
+        });
     }
 
-    if show_keys {
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        ui.set_width(width);
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let hints: [(&str, &str); 3] = [("Ctrl L", "indirizzo"), ("Ctrl T", "nuova scheda"), ("Ctrl Maiusc P", "finestra anonima")];
-        let total: f32 = 316.0;
-        ui.add_space(((width - total) / 2.0).max(0.0));
-        for (keys, label) in hints {
-            keycap(ui, p, keys);
-            ui.label(RichText::new(label).color(p.muted).size(12.0));
-            ui.add_space(8.0);
+    // Siti più visitati: monogrammi neutri, niente loghi di terzi.
+    if s.ntp_top_sites && !b.shared.private {
+        let sites = top_sites(b, 8);
+        if !sites.is_empty() {
+            ui.add_space(40.0);
+            let tile = 76.0;
+            let cols = sites.len().min(((width + 8.0) / (tile + 8.0)) as usize).max(1);
+            let row_w = cols as f32 * tile + (cols as f32 - 1.0) * 8.0;
+            let (row, _) = ui.allocate_exact_size(vec2(width, 84.0), Sense::hover());
+            let left = row.center().x - row_w / 2.0;
+            for (i, (domain, origin)) in sites.iter().take(cols).enumerate() {
+                let r = Rect::from_min_size(pos2(left + i as f32 * (tile + 8.0), row.top()), vec2(tile, 84.0));
+                let resp = ui.interact(r, Id::new(("top-site", i)), Sense::click());
+                let t = fade(ui.ctx(), ("top-site-hover", i), resp.hovered(), 0.1);
+                if t > 0.0 {
+                    ui.painter().rect_filled(r, 12, p.hover.gamma_multiply(t));
+                }
+                let disc = Rect::from_center_size(pos2(r.center().x, r.top() + 28.0), vec2(40.0, 40.0));
+                ui.painter().rect_filled(disc, 10, p.raised);
+                ui.painter().rect_stroke(disc, 10, Stroke::new(1.0_f32, p.hairline), StrokeKind::Inside);
+                let letter = domain.chars().next().unwrap_or('?').to_uppercase().to_string();
+                ui.painter().text(disc.center(), Align2::CENTER_CENTER, letter, medium(17.0), p.text2);
+                let base = domain.split('.').next().unwrap_or(domain);
+                let name = if base.chars().count() > 10 {
+                    format!("{}…", base.chars().take(9).collect::<String>())
+                } else {
+                    base.to_owned()
+                };
+                let g = ui.painter().layout_no_wrap(name, FontId::proportional(12.0), p.text2);
+                let clip = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 56.0), vec2(tile - 8.0, 20.0));
+                let x = (r.center().x - g.size().x / 2.0).max(clip.left());
+                ui.painter().with_clip_rect(clip).galley(pos2(x, clip.top()), g, p.text2);
+                if resp.on_hover_text(domain.as_str()).clicked() {
+                    b.navigate(origin);
+                }
+            }
         }
-    });
+    }
 
+    // Nota veloce: resta in settings.json, solo su questo PC.
+    if s.ntp_notes {
+        ui.add_space(32.0);
+        let mut text = s.ntp_note_text.clone();
+        let resp = Frame::NONE
+            .fill(p.card)
+            .stroke(Stroke::new(1.0_f32, p.hairline))
+            .corner_radius(12)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(width - 24.0);
+                ui.add(
+                    egui::TextEdit::multiline(&mut text)
+                        .id(Id::new("ntp-note"))
+                        .frame(Frame::NONE)
+                        .desired_rows(3)
+                        .desired_width(width - 24.0)
+                        .text_color(p.text)
+                        .hint_text(RichText::new("Scrivi una nota").color(p.muted)),
+                )
+            })
+            .inner;
+        if resp.changed() {
+            b.shared.settings.borrow_mut().ntp_note_text = text;
+        }
+        if resp.lost_focus() {
+            b.settings().save();
+        }
     }
 
     // Il momento della pagina: quanto Renvo ha fermato finora, con dati reali.
-    if show_stats {
-    ui.add_space(64.0);
-    let totals = {
-        let shield = b.shared.shield.borrow();
-        (shield.totals.blocked, shield.totals.popups, shield.totals.params, shield.totals.upgrades)
-    };
-    let (row, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
-    let cols = [
-        (fmt_count(totals.0), "richieste di tracker e pubblicità bloccate", true),
-        (fmt_count(totals.1), "pop-up fermati", false),
-        (fmt_count(totals.2 + totals.3), "link ripuliti o portati su HTTPS", false),
-    ];
-    let col_w = width / 3.0;
-    for (i, (value, label, lead)) in cols.iter().enumerate() {
-        let x = row.left() + col_w * i as f32;
-        if i > 0 {
-            ui.painter().line_segment([pos2(x, row.top() + 4.0), pos2(x, row.bottom() - 4.0)], Stroke::new(1.0_f32, p.hairline));
+    if s.ntp_stats {
+        ui.add_space(48.0);
+        let totals = {
+            let shield = b.shared.shield.borrow();
+            (shield.totals.blocked, shield.totals.popups, shield.totals.params, shield.totals.upgrades)
+        };
+        let (row, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
+        let cols = [
+            (fmt_count(totals.0), "richieste di tracker e pubblicità bloccate", true),
+            (fmt_count(totals.1), "pop-up fermati", false),
+            (fmt_count(totals.2 + totals.3), "link ripuliti o portati su HTTPS", false),
+        ];
+        let col_w = width / 3.0;
+        for (i, (value, label, lead)) in cols.iter().enumerate() {
+            let x = row.left() + col_w * i as f32;
+            if i > 0 {
+                ui.painter().line_segment([pos2(x, row.top() + 4.0), pos2(x, row.bottom() - 4.0)], Stroke::new(1.0_f32, p.hairline));
+            }
+            let cx = x + col_w / 2.0;
+            ui.painter().text(pos2(cx, row.top() + 20.0), Align2::CENTER_CENTER, value, mono(28.0), if *lead { p.accent } else { p.text });
+            let g = ui.painter().layout(label.to_string(), FontId::proportional(12.0), p.muted, col_w - 24.0);
+            let pos = pos2(cx - g.size().x / 2.0, row.top() + 42.0);
+            ui.painter().galley(pos, g, p.muted);
         }
-        let cx = x + col_w / 2.0;
-        ui.painter().text(pos2(cx, row.top() + 20.0), Align2::CENTER_CENTER, value, mono(28.0), if *lead { p.accent } else { p.text });
-        let g = ui.painter().layout(label.to_string(), FontId::proportional(12.0), p.muted, col_w - 24.0);
-        let pos = pos2(cx - g.size().x / 2.0, row.top() + 42.0);
-        ui.painter().galley(pos, g, p.muted);
-    }
     }
     if b.shared.private {
         ui.add_space(40.0);
@@ -1239,9 +1390,10 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     let mut reload = false;
     let mut open_settings = false;
 
-    let anim = fade(ui.ctx(), "anim-shield", true, 0.16);
-    let pos = pos2(anchor.right() + 2.0, anchor.bottom() + 8.0 - (1.0 - anim) * 6.0);
-    let area = egui::Area::new(Id::new("shield-panel")).order(egui::Order::Foreground).fixed_pos(pos).pivot(Align2::RIGHT_TOP).show(ui.ctx(), |ui| {
+    let anim = fade(ui.ctx(), "anim-shield", b.overlays.shield, 0.18);
+    let open = b.overlays.shield;
+    let pos = pos2(anchor.right() + 2.0, anchor.bottom() + 8.0 - (1.0 - anim) * 8.0);
+    let area = egui::Area::new(Id::new("shield-panel")).order(egui::Order::Foreground).interactable(open).fixed_pos(pos).pivot(Align2::RIGHT_TOP).show(ui.ctx(), |ui| {
         ui.set_opacity(anim);
         Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.hairline)).corner_radius(14).inner_margin(Margin::same(16))
             .shadow(ui.visuals().popup_shadow)
@@ -1313,6 +1465,9 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                         });
                     });
                 };
+                if stats.scripts_blocked > 0 {
+                    line(ui, "Script bloccati (JavaScript spento)", stats.scripts_blocked.to_string());
+                }
                 line(ui, "Pop-up bloccati", stats.popups_blocked.to_string());
                 line(ui, "Parametri di tracciamento rimossi", stats.params_removed.to_string());
                 line(ui, "Connessione", if url.as_ref().is_some_and(|u| u.scheme() == "https") {
@@ -1360,14 +1515,146 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 });
             });
     });
-    b.blocking_rects.push(area.response.rect);
+    if open {
+        b.blocking_rects.push(area.response.rect);
+    }
     if ui.input(|i| i.pointer.any_pressed()) && !area.response.rect.contains(ui.input(|i| i.pointer.interact_pos().unwrap_or_default())) && !anchor.contains(ui.input(|i| i.pointer.interact_pos().unwrap_or_default())) {
         b.overlays.shield = false;
     }
     if open_settings {
         b.overlays.shield = false;
         b.overlays.settings = true;
-        b.overlays.settings_section = 3;
+        b.overlays.settings_section = crate::prefs::SECTION_PRIVACY;
+    }
+    if settings_differ(&before, &settings) {
+        *b.shared.settings.borrow_mut() = settings;
+        b.apply_settings_change(&before);
+        if reload {
+            webview.reload();
+        }
+    }
+}
+
+/// Pannello del lucchetto: sicurezza della connessione, JavaScript, permessi e dati del sito.
+fn site_info_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
+    let Some(anchor) = ui.ctx().data(|d| d.get_temp::<Rect>(Id::new("lock-anchor"))) else { return };
+    let Some(webview) = b.active_webview() else {
+        b.overlays.site_info = false;
+        return;
+    };
+    let Some(url) = webview.url() else { return };
+    let host = url.host_str().unwrap_or_default().to_owned();
+    let secure = url.scheme() == "https";
+    let upgraded = b.shared.shield.borrow().pages.get(&webview.id()).is_some_and(|s| s.upgraded_to_https);
+    let mut settings = b.settings().clone();
+    let before = settings.clone();
+    let mut reload = false;
+    let mut cleared = false;
+    let mut open_privacy = false;
+
+    let anim = fade(ui.ctx(), "anim-site-info", b.overlays.site_info, 0.18);
+    let open = b.overlays.site_info;
+    let pos = pos2(anchor.left() - 6.0, anchor.bottom() + 10.0 - (1.0 - anim) * 8.0);
+    let area = egui::Area::new(Id::new("site-info")).order(egui::Order::Foreground).interactable(open).fixed_pos(pos).show(ui.ctx(), |ui| {
+        ui.set_opacity(anim);
+        Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.hairline)).corner_radius(14).inner_margin(Margin::same(16))
+            .shadow(ui.visuals().popup_shadow)
+            .show(ui, |ui| {
+                ui.set_width(340.0);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new(crate::privacy::display_domain(&url)).font(medium(15.0)).color(p.text));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let (g, c) = if secure { (ic::LOCK, p.text2) } else { (ic::LOCK_OPEN, p.negative) };
+                    ui.label(icon(g, c));
+                    ui.vertical(|ui| {
+                        let title = if secure { "Connessione sicura" } else { "Connessione non sicura" };
+                        ui.label(RichText::new(title).color(p.text).size(13.0));
+                        let note = match (secure, upgraded) {
+                            (true, true) => "Renvo ha portato il sito su HTTPS: i dati sono cifrati",
+                            (true, false) => "I dati scambiati con il sito sono cifrati (HTTPS)",
+                            _ => "Il sito non usa HTTPS: non inserire password o dati di pagamento",
+                        };
+                        ui.label(RichText::new(note).color(p.muted).size(12.0));
+                    });
+                });
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(6.0);
+
+                let setting_row = |ui: &mut Ui, label: &str, on: &mut bool| -> bool {
+                    let mut changed = false;
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(30.0);
+                        ui.label(RichText::new(label).color(p.text2).size(13.0));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            changed = toggle(ui, p, on).changed();
+                        });
+                    });
+                    changed
+                };
+                let mut js = !settings.scripts_blocked_for(&host);
+                if setting_row(ui, "JavaScript", &mut js) {
+                    let base = host.trim_start_matches("www.").to_owned();
+                    if js {
+                        settings.script_blocked_sites.remove(&base);
+                        settings.script_blocked_sites.remove(&host);
+                        if settings.block_scripts { settings.script_allowed_sites.insert(base); }
+                    } else {
+                        settings.script_allowed_sites.remove(&base);
+                        settings.script_allowed_sites.remove(&host);
+                        if !settings.block_scripts { settings.script_blocked_sites.insert(base); }
+                    }
+                    reload = true;
+                }
+                let mut popups = settings.popup_sites.contains(&host);
+                if setting_row(ui, "Pop-up", &mut popups) {
+                    if popups { settings.popup_sites.insert(host.clone()); } else { settings.popup_sites.remove(&host); }
+                }
+                // permessi già decisi per questo sito
+                for (key, label) in crate::settings::PERMISSIONS {
+                    let k = format!("{host} {key}");
+                    if let Some(allowed) = settings.site_permissions.get(&k).copied() {
+                        let mut on = allowed;
+                        if setting_row(ui, label, &mut on) {
+                            settings.site_permissions.insert(k, on);
+                        }
+                    }
+                }
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if small_button(ui, p, "Elimina cookie e dati del sito", false).clicked() {
+                        cleared = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if small_button(ui, p, "Privacy", false).clicked() {
+                            open_privacy = true;
+                        }
+                    });
+                });
+            });
+    });
+    if open {
+        b.blocking_rects.push(area.response.rect);
+    }
+    let pointer = ui.input(|i| i.pointer.interact_pos().unwrap_or_default());
+    if ui.input(|i| i.pointer.any_pressed()) && !area.response.rect.contains(pointer) && !anchor.contains(pointer) {
+        b.overlays.site_info = false;
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        b.overlays.site_info = false;
+    }
+    if cleared {
+        b.clear_site(&host);
+        b.overlays.site_info = false;
+        webview.reload();
+    }
+    if open_privacy {
+        b.overlays.site_info = false;
+        b.overlays.settings = true;
+        b.overlays.settings_section = crate::prefs::SECTION_PRIVACY;
     }
     if settings_differ(&before, &settings) {
         *b.shared.settings.borrow_mut() = settings;
@@ -1391,13 +1678,14 @@ fn main_menu(b: &mut Browser, ui: &mut Ui, p: &Palette) {
         ui.separator();
         ui.add_space(4.0);
     };
-    let anim = fade(ui.ctx(), "anim-menu", true, 0.16);
-    let area = egui::Area::new(Id::new("main-menu")).order(egui::Order::Foreground).fixed_pos(pos2(anchor.right(), anchor.bottom() + 8.0 - (1.0 - anim) * 6.0)).pivot(Align2::RIGHT_TOP).show(ui.ctx(), |ui| {
+    let anim = fade(ui.ctx(), "anim-menu", b.overlays.menu, 0.18);
+    let open = b.overlays.menu;
+    let area = egui::Area::new(Id::new("main-menu")).order(egui::Order::Foreground).interactable(open).fixed_pos(pos2(anchor.right(), anchor.bottom() + 8.0 - (1.0 - anim) * 8.0)).pivot(Align2::RIGHT_TOP).show(ui.ctx(), |ui| {
         ui.set_opacity(anim);
         Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.hairline)).corner_radius(12).inner_margin(Margin::same(6))
             .shadow(ui.visuals().popup_shadow)
             .show(ui, |ui| {
-                ui.set_width(292.0);
+                ui.set_width(352.0);
                 ui.spacing_mut().item_spacing.y = 2.0;
                 if menu_row(ui, p, ic::PLUS, "Nuova scheda", Some("Ctrl T")).clicked() {
                     b.new_tab(None);
@@ -1440,10 +1728,10 @@ fn main_menu(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 }
                 if menu_row(ui, p, ic::SHIELD, "Protezioni", None).clicked() {
                     b.overlays.settings = true;
-                    b.overlays.settings_section = 3;
+                    b.overlays.settings_section = crate::prefs::SECTION_PRIVACY;
                     close = true;
                 }
-                if menu_row(ui, p, ic::TRASH, "Elimina dati di navigazione…", Some("Ctrl Maiusc Canc")).clicked() {
+                if menu_row(ui, p, ic::TRASH, "Elimina dati…", Some("Ctrl Maiusc Canc")).clicked() {
                     b.overlays.clear_dialog = true;
                     close = true;
                 }
@@ -1454,7 +1742,8 @@ fn main_menu(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     close = true;
                 }
                 if menu_row(ui, p, ic::GLOBE, "Informazioni su Renvo", None).clicked() {
-                    b.overlays.about = true;
+                    b.overlays.settings = true;
+                    b.overlays.settings_section = crate::prefs::SECTION_ABOUT;
                     close = true;
                 }
                 sep(ui);
@@ -1464,7 +1753,9 @@ fn main_menu(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 }
             });
     });
-    b.blocking_rects.push(area.response.rect);
+    if open {
+        b.blocking_rects.push(area.response.rect);
+    }
     let pointer = ui.input(|i| i.pointer.interact_pos().unwrap_or_default());
     if close || (ui.input(|i| i.pointer.any_pressed()) && !area.response.rect.contains(pointer) && !anchor.contains(pointer)) {
         b.overlays.menu = false;

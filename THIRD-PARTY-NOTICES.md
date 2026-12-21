@@ -18,6 +18,9 @@ componenti seguenti, ciascuno con la propria licenza. I testi completi sono nell
 | [Lucide](https://lucide.dev) | icone | ISC (`licenses/ISC-Lucide.txt`) |
 | [EasyList ed EasyPrivacy](https://easylist.to) | liste di filtri incluse | GPL-3.0 o CC BY-SA 3.0 (a scelta) |
 | [uBlock Origin – filtri privacy](https://github.com/uBlockOrigin/uAssets) | lista di filtri inclusa | GPL-3.0 (`licenses/GPL-3.0.txt`) |
+| [Fanboy's Social Blocking List](https://easylist.to) | lista di filtri inclusa (Scudi › social) | GPL-3.0 o CC BY-SA 3.0 (a scelta) |
+| [EasyList Cookie List](https://easylist.to) | lista di filtri inclusa (Scudi › banner dei cookie) | CC BY 3.0 |
+| `servo-paint-api` 0.9.0 (cartella `patches/`) | copia con una modifica: rendering software | MPL-2.0 |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) | crea l'installer | licenza di Inno Setup |
 
 Le liste di filtri sono file di dati distribuiti senza modifiche accanto al programma (aggregazione):
@@ -28,6 +31,12 @@ Per avere l'elenco completo e aggiornato delle dipendenze Rust con la loro licen
 `cargo install cargo-about` e poi `cargo about generate`, oppure `cargo tree`.
 
 ## Marchi
+
+I nomi dei motori di ricerca (DuckDuckGo, Startpage, Brave Search, Ecosia, Google) sono marchi dei
+rispettivi proprietari e sono usati solo per indicare il servizio scelto. Renvo non include i loro
+loghi, che non sono pubblicati con una licenza che ne consenta la ridistribuzione: nelle impostazioni
+mostra solo l'iniziale del nome. Le icone dei siti (favicon) non sono incluse nel programma: le
+fornisce ogni sito quando lo visiti, come in ogni browser.
 
 "Firefox" e "Mozilla" sono marchi di Mozilla Foundation; "Brave" è un marchio di Brave Software;
 "GitHub" è un marchio di GitHub, Inc. Sono citati solo per indicare l'origine dei componenti o
