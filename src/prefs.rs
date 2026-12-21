@@ -567,8 +567,8 @@ fn search_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
     note(ui, p, "Questo è il motore di ricerca predefinito usato nella barra degli indirizzi e nella pagina iniziale");
     ui.add_space(4.0);
     ui.add_space(4.0);
-    // Tessere con l'iniziale: i loghi dei motori sono marchi e opere protette dei rispettivi
-    // proprietari e nessuno è pubblicato con una licenza che ne permetta l'inclusione.
+    // Icona di ogni motore: non è inclusa in Renvo, la consegna il sito del motore (come fa
+    // ogni browser con le favicon). Finché non arriva, o se non arriva, resta l'iniziale.
     for engine in SearchEngine::ALL {
         let selected = s.search == engine;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
@@ -582,8 +582,13 @@ fn search_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
         let tile = egui::Rect::from_center_size(pos2(rect.left() + 30.0, rect.center().y), vec2(32.0, 32.0));
         ui.painter().rect_filled(tile, 8, p.card);
         ui.painter().rect_stroke(tile, 8, Stroke::new(1.0_f32, p.hairline), egui::StrokeKind::Inside);
-        let letter = engine.label().chars().next().unwrap_or('?').to_string();
-        ui.painter().text(tile.center(), Align2::CENTER_CENTER, letter, medium(15.0), if selected { p.accent } else { p.text2 });
+        if let Some(tex) = crate::icons::get(ui.ctx(), engine.host(), true) {
+            let r = egui::Rect::from_center_size(tile.center(), vec2(20.0, 20.0));
+            ui.painter().image(tex.id(), r, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        } else {
+            let letter = engine.label().chars().next().unwrap_or('?').to_string();
+            ui.painter().text(tile.center(), Align2::CENTER_CENTER, letter, medium(15.0), if selected { p.accent } else { p.text2 });
+        }
         ui.painter().text(pos2(rect.left() + 58.0, rect.top() + 17.0), Align2::LEFT_CENTER, engine.label(), FontId::proportional(14.0), p.text);
         let g = ui.painter().layout(engine.note().to_owned(), FontId::proportional(12.0), p.muted, rect.width() - 72.0);
         ui.painter().with_clip_rect(rect).galley(pos2(rect.left() + 58.0, rect.top() + 28.0), g, p.muted);
@@ -593,7 +598,7 @@ fn search_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
         ui.add_space(4.0);
     }
     ui.add_space(4.0);
-    ui.label(RichText::new("I nomi e i loghi dei motori di ricerca sono marchi dei rispettivi proprietari. Renvo non include i loghi, che non hanno una licenza libera, e mostra solo l'iniziale").color(p.muted).size(12.0));
+    ui.label(RichText::new("I nomi e le icone dei motori di ricerca sono marchi dei rispettivi proprietari. Le icone non sono incluse in Renvo: le scarica il browser dal sito di ciascun motore, come le icone di ogni sito che visiti").color(p.muted).size(12.0));
 
     group(ui, p, "Suggerimenti di ricerca");
     checkbox(ui, p, &mut s.search_suggestions, "Mostra i suggerimenti del motore di ricerca mentre scrivi");

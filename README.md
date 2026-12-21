@@ -7,7 +7,8 @@ blocco di tracker, pubblicità e pop-up integrato e un'interfaccia che riprende 
 - Scudi come in Brave: blocco di JavaScript (per tutti i siti o sito per sito), protezione dal fingerprinting standard o rigorosa, pulsanti social, banner dei cookie, "dimentica il sito" alla chiusura
 - Pulizia dei parametri di tracciamento, Global Privacy Control, HTTPS automatico con ritorno a HTTP se il sito non lo supporta
 - Pannello del lucchetto con connessione, JavaScript, pop-up, permessi ed eliminazione dei dati del sito
-- Pagina iniziale con logo, ricerca e widget (orologio, siti più visitati, nota veloce, riepilogo protezioni)
+- Pagina iniziale con logo, ricerca e widget (orologio, siti più visitati con la loro icona, nota veloce, riepilogo protezioni)
+- Correzioni di compatibilità sopra Servo 0.9: icone SVG in linea (colore, `xmlns`, `xlink:href`), icone disegnate con `mask-image`, `document.fonts.ready`, `element.animate()`, `requestIdleCallback`
 - Accelerazione hardware attivabile o disattivabile (rendering software WARP)
 - Finestra anonima, temi e colore d'accento, suggerimenti nella barra degli indirizzi
 - Nessuna telemetria
@@ -28,6 +29,9 @@ il file confrontando la sua impronta SHA-256 con quella in `latest.json`, nella 
 - **Video e audio**: Servo 0.9 compilato senza backend multimediale non riproduce audio né video.
   YouTube, Twitch e simili si aprono e si navigano, ma il lettore non parte: servono le Media
   Source Extensions, che Servo non ha ancora.
+- **Aspetto delle pagine**: Servo è ancora in sviluppo. Renvo corregge i difetti più visibili
+  (vedi `assets/js/` e `patches/`), ma alcune pagine possono comparire diverse da Chrome o
+  Firefox, per esempio animazioni che arrivano subito allo stato finale.
 - **Contenuti protetti (DRM)**: Netflix, Disney+, Spotify Premium e simili richiedono Widevine,
   un modulo chiuso di Google concesso solo su licenza. Un browser open source come Renvo non può
   includerlo.

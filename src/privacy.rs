@@ -463,6 +463,14 @@ pub const COMPAT_SCRIPT: &str = concat!(
     "if(!st){st=document.createElement('style');st.id=id;document.head.appendChild(st)}",
     "var px=Math.ceil(w)+'px';st.textContent='#cnt,#appbar,#top_nav,#searchform,#botstuff,#footcnt,#fbar{margin-left:'+px+'!important;width:calc(100% - '+px+')!important;min-width:0!important;box-sizing:border-box!important}'}",
     "addEventListener('load',function(){fix();setTimeout(fix,800);setTimeout(fix,2500)});addEventListener('resize',fix)})();",
+    // element.animate() minimo, al posto delle Web Animations incomplete di Servo.
+    include_str!("../assets/js/animate-lite.js"),
+    // document.fonts.ready che non si risolve mai.
+    include_str!("../assets/js/fonts-ready.js"),
+    // SVG in linea: colore del testo, variabili CSS e xlink:href passati alla copia che Servo disegna.
+    include_str!("../assets/js/svg-fix.js"),
+    // Icone con mask-image, che Servo non disegna.
+    include_str!("../assets/js/mask-fix.js"),
 );
 
 pub const GPC_SCRIPT: &str = "try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:function(){return true},configurable:true,enumerable:true});}catch(e){}";

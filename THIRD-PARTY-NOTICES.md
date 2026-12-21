@@ -21,6 +21,8 @@ componenti seguenti, ciascuno con la propria licenza. I testi completi sono nell
 | [Fanboy's Social Blocking List](https://easylist.to) | lista di filtri inclusa (Scudi › social) | GPL-3.0 o CC BY-SA 3.0 (a scelta) |
 | [EasyList Cookie List](https://easylist.to) | lista di filtri inclusa (Scudi › banner dei cookie) | CC BY 3.0 |
 | `servo-paint-api` 0.9.0 (cartella `patches/`) | copia con una modifica: rendering software | MPL-2.0 |
+| `servo-script` 0.9.0 (cartella `patches/`) | copia con una modifica: SVG in linea | MPL-2.0 |
+| [resvg](https://github.com/linebender/resvg) | icone SVG dei siti | Apache-2.0 / MIT |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) | crea l'installer | licenza di Inno Setup |
 
 Le liste di filtri sono file di dati distribuiti senza modifiche accanto al programma (aggregazione):
@@ -34,9 +36,9 @@ Per avere l'elenco completo e aggiornato delle dipendenze Rust con la loro licen
 
 I nomi dei motori di ricerca (DuckDuckGo, Startpage, Brave Search, Ecosia, Google) sono marchi dei
 rispettivi proprietari e sono usati solo per indicare il servizio scelto. Renvo non include i loro
-loghi, che non sono pubblicati con una licenza che ne consenta la ridistribuzione: nelle impostazioni
-mostra solo l'iniziale del nome. Le icone dei siti (favicon) non sono incluse nel programma: le
-fornisce ogni sito quando lo visiti, come in ogni browser.
+loghi né alcuna icona di siti: nelle impostazioni e nella pagina iniziale mostra l'icona (favicon)
+che ciascun sito pubblica per essere riconosciuto nei browser, scaricata dal sito stesso, come fanno
+tutti i browser. Finché l'icona non arriva, o se il sito non la pubblica, mostra l'iniziale del nome.
 
 "Firefox" e "Mozilla" sono marchi di Mozilla Foundation; "Brave" è un marchio di Brave Software;
 "GitHub" è un marchio di GitHub, Inc. Sono citati solo per indicare l'origine dei componenti o

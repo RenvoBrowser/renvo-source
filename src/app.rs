@@ -31,9 +31,16 @@ use crate::settings::{self, Settings};
 use crate::theme::{self, Palette};
 use crate::ui;
 
-/// User agent di Firefox ESR: molto diffuso, quindi poco identificativo.
-const COMMON_USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+/// User agent di Firefox 140 (ESR): molto diffuso, quindi poco identificativo. Provate anche
+/// versioni più recenti: alcuni siti (Zalando) mandano allora un CSS che Servo non impagina,
+/// mentre con la 140 funzionano tutti i siti di prova. `RENVO_UA_VERSION` serve per le prove.
+fn common_user_agent() -> String {
+    let version = std::env::var("RENVO_UA_VERSION")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(140);
+    format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:{version}.0) Gecko/20100101 Firefox/{version}.0")
+}
 
 const LINE_HEIGHT: f32 = 76.0;
 
@@ -485,7 +492,7 @@ impl Browser {
 
         if after.reduces_fingerprinting() != before.reduces_fingerprinting() {
             let ua = if after.reduces_fingerprinting() {
-                COMMON_USER_AGENT.to_owned()
+                common_user_agent()
             } else {
                 servo::UserAgentPlatform::default().to_user_agent_string()
             };
@@ -594,6 +601,7 @@ impl Browser {
 
     pub fn clear_history(&mut self) {
         self.history.clear();
+        crate::icons::forget_all();
     }
 
     /// Chiede i suggerimenti al motore, se l'utente li vuole.
@@ -687,11 +695,14 @@ impl Browser {
                     if let Some(index) = self.tab_index(id) {
                         let tab = &mut self.tabs[index];
                         tab.favicon_host = tab.current_url().and_then(|u| u.host_str().map(str::to_owned));
-                        tab.favicon = tab
-                            .webview
-                            .as_ref()
-                            .and_then(|w| w.favicon().map(|img| ui::favicon_image(&img)))
-                            .map(|img| ctx.load_texture(format!("fav-{id:?}"), img, Default::default()));
+                        let image = tab.webview.as_ref().and_then(|w| w.favicon().map(|img| ui::favicon_image(&img)));
+                        if let (Some(img), Some(host)) = (&image, &tab.favicon_host) &&
+                            !self.shared.private
+                        {
+                            crate::icons::remember(ctx, host, img);
+                        }
+                        let tab = &mut self.tabs[index];
+                        tab.favicon = image.map(|img| ctx.load_texture(format!("fav-{id:?}"), img, Default::default()));
                     }
                 },
             }
@@ -811,10 +822,14 @@ impl App {
         window_rc.make_current().expect("contesto corrente");
         let offscreen = Rc::new(window_rc.offscreen_context(size));
 
+        // Stylo legge mask-image solo con questa preferenza, che Servo non espone: senza, le
+        // regole delle icone a maschera spariscono e mask-fix.js non le trova.
+        stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
+
         // Servo: preferenze orientate a privacy e leggerezza.
         let mut prefs = Preferences::default();
         if settings.reduces_fingerprinting() {
-            prefs.user_agent = COMMON_USER_AGENT.to_owned();
+            prefs.user_agent = common_user_agent();
         }
         // Funzioni che Servo tiene spente come "sperimentali" ma che i siti di oggi danno per
         // scontate: senza, Next.js, React e simili si fermano con un errore (es.
@@ -830,7 +845,10 @@ impl App {
         prefs.dom_storage_manager_api_enabled = true;
         prefs.dom_visual_viewport_enabled = true;
         prefs.dom_permissions_enabled = true;
-        prefs.dom_web_animations_enabled = true;
+        // Web Animations resta spento: in Servo 0.9 `element.animate()` restituisce un oggetto
+        // senza `finished` e le librerie si fermano con un errore. Al suo posto c'è una versione
+        // minima (assets/js/animate-lite.js) che porta subito allo stato finale.
+        prefs.dom_web_animations_enabled = false;
         prefs.dom_composition_event_enabled = true;
         prefs.layout_css_aspect_ratio_enabled = true;
         prefs.layout_css_backdrop_filter_enabled = true;

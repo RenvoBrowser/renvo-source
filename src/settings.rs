@@ -58,6 +58,17 @@ impl SearchEngine {
         }
     }
 
+    /// Sito del motore, da cui si prende la sua icona.
+    pub fn host(self) -> &'static str {
+        match self {
+            SearchEngine::DuckDuckGo => "duckduckgo.com",
+            SearchEngine::Startpage => "www.startpage.com",
+            SearchEngine::Brave => "search.brave.com",
+            SearchEngine::Ecosia => "www.ecosia.org",
+            SearchEngine::Google => "www.google.com",
+        }
+    }
+
     pub fn search_url(self, query: &str) -> String {
         let q = url::form_urlencoded::byte_serialize(query.as_bytes()).collect::<String>();
         match self {

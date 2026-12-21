@@ -24,6 +24,7 @@ computer e quali richieste di rete Renvo fa da sé, cioè non perché tu stai vi
 | Cookie, cache e archiviazione dei siti | profilo Renvo | Cancella dati; opzione "Elimina cookie e dati alla chiusura" |
 | Impostazioni e schede da riaprire | profilo Renvo | disinstallando Renvo e cancellando `%APPDATA%\Renvo` |
 | Contatori del blocco tracker | profilo Renvo | Cancella dati |
+| Icone dei siti visitati (cartella `favicons`) | profilo Renvo | si cancellano con la cronologia |
 
 La **finestra anonima** non scrive niente su disco: alla chiusura non resta traccia.
 
@@ -40,6 +41,10 @@ La **finestra anonima** non scrive niente su disco: alla chiusura non resta trac
 3. **Suggerimenti di ricerca** (il motore di ricerca che hai scelto): mentre scrivi nella barra
    degli indirizzi, il testo viene inviato al motore per avere i suggerimenti, come in Firefox.
    Si disattiva in Impostazioni › Ricerca. Nella finestra anonima è spento, salvo che tu lo attivi.
+4. **Icone dei siti** (i siti stessi): per mostrare nella pagina iniziale l'icona di un sito già
+   presente nella tua cronologia, e nelle impostazioni quella dei motori di ricerca, Renvo la chiede
+   una sola volta al sito (`/favicon.ico` o l'icona indicata nella pagina) e la salva nel profilo.
+   Il sito riceve l'indirizzo IP e l'intestazione `Renvo`, senza cookie. Non avviene nella finestra anonima.
 
 Quando visiti un sito, quel sito (e i servizi che incorpora, se non bloccati) riceve i dati che
 riceverebbe con qualsiasi browser: per quel trattamento è titolare il gestore del sito.

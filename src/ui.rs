@@ -1189,7 +1189,7 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
         });
     }
 
-    // Siti più visitati: monogrammi neutri, niente loghi di terzi.
+    // Siti più visitati: l'icona del sito (salvata alla visita o chiesta al sito), altrimenti l'iniziale.
     if s.ntp_top_sites && !b.shared.private {
         let sites = top_sites(b, 8);
         if !sites.is_empty() {
@@ -1209,8 +1209,14 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
                 let disc = Rect::from_center_size(pos2(r.center().x, r.top() + 28.0), vec2(40.0, 40.0));
                 ui.painter().rect_filled(disc, 10, p.raised);
                 ui.painter().rect_stroke(disc, 10, Stroke::new(1.0_f32, p.hairline), StrokeKind::Inside);
-                let letter = domain.chars().next().unwrap_or('?').to_uppercase().to_string();
-                ui.painter().text(disc.center(), Align2::CENTER_CENTER, letter, medium(17.0), p.text2);
+                let host = url::Url::parse(origin).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default();
+                if let Some(tex) = crate::icons::get(ui.ctx(), &host, true) {
+                    let r = Rect::from_center_size(disc.center(), vec2(24.0, 24.0));
+                    ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                } else {
+                    let letter = domain.chars().next().unwrap_or('?').to_uppercase().to_string();
+                    ui.painter().text(disc.center(), Align2::CENTER_CENTER, letter, medium(17.0), p.text2);
+                }
                 let base = domain.split('.').next().unwrap_or(domain);
                 let name = if base.chars().count() > 10 {
                     format!("{}…", base.chars().take(9).collect::<String>())
