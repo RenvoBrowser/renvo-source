@@ -1,6 +1,7 @@
 //! Finestra, schede e ciclo degli eventi. Servo disegna la pagina in un contesto GL fuori
 //! schermo; egui disegna la barra sopra e incolla la pagina nell'area del contenuto.
 
+use crate::i18n::tr;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -125,7 +126,7 @@ impl Tab {
         }
         match self.current_url() {
             Some(url) => privacy::display_domain(&url),
-            None => "Nuova scheda".to_owned(),
+            None => tr("Nuova scheda").to_owned(),
         }
     }
 
@@ -181,6 +182,8 @@ pub struct Overlays {
     pub clear_data_done: Option<Instant>,
     /// Finestra "Elimina dati di navigazione" (Ctrl Maiusc Canc).
     pub clear_dialog: bool,
+    /// Conferma prima di chiudere Renvo per installare l'aggiornamento.
+    pub update_confirm: bool,
     /// Elenco di eccezioni aperto sopra le impostazioni.
     pub exceptions: Option<ExceptionList>,
     pub settings_query: String,
@@ -479,6 +482,11 @@ impl Browser {
                 }
             }
         }
+        if after.lang() != before.lang() {
+            crate::i18n::set(after.lang());
+            // il profilo anti-fingerprinting dichiara la lingua: va rigenerato
+            self.install_user_content();
+        }
         if privacy::Categories::from_settings(&after) != privacy::Categories::from_settings(before) {
             self.rebuild_engine();
         }
@@ -773,6 +781,7 @@ impl App {
     fn init(&mut self, event_loop: &ActiveEventLoop) {
         let probing = crate::probe::init();
         let mut settings = Settings::load();
+        crate::i18n::set(settings.lang());
         if probing {
             settings.onboarded = true;
         }
@@ -786,7 +795,7 @@ impl App {
                 Icon::from_rgba(img.into_raw(), w, h).ok()
             });
         let attributes = Window::default_attributes()
-            .with_title(if private { "Renvo, finestra anonima" } else { "Renvo" })
+            .with_title(if private { tr("Renvo, finestra anonima") } else { "Renvo" })
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 820.0))
             .with_min_inner_size(winit::dpi::LogicalSize::new(560.0, 400.0))
             .with_window_icon(icon)
@@ -852,6 +861,9 @@ impl App {
         // senza `finished` e le librerie si fermano con un errore. Al suo posto c'è una versione
         // minima (assets/js/animate-lite.js) che porta subito allo stato finale.
         prefs.dom_web_animations_enabled = false;
+        // Lingua chiesta ai siti (Accept-Language e navigator.language): quella dell'interfaccia.
+        // Servo la legge una volta, quindi un cambio vale dal prossimo avvio.
+        prefs.intl_locale_override = settings.lang().code().to_owned();
         prefs.dom_composition_event_enabled = true;
         prefs.layout_css_aspect_ratio_enabled = true;
         prefs.layout_css_backdrop_filter_enabled = true;

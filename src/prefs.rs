@@ -3,6 +3,7 @@
 //! gli elenchi di eccezioni e la finestra per eliminare i dati di navigazione.
 //! Qui sta anche la configurazione del primo avvio, che usa le stesse sezioni.
 
+use crate::i18n::{tr, trf};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, RichText, Sense,
     Stroke, StrokeKind, Ui, pos2, vec2,
@@ -34,6 +35,7 @@ pub const SECTION_ABOUT: usize = 5;
 
 /// Voci trovabili con "Trova nelle impostazioni": testo e sezione.
 const INDEX: &[(&str, usize)] = &[
+    ("Lingua language italiano inglese english", 0),
     ("Riapri finestre e schede precedenti", 0),
     ("Avvio", 0),
     ("Aggiornamenti automatici", 0),
@@ -211,7 +213,7 @@ fn theme_cards(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool) {
                 let ring = if selected { p.accent } else { p.hairline.lerp_to_gamma(p.text2, t * 0.5) };
                 ui.painter().rect_stroke(preview_rect, 10, Stroke::new(if selected { 2.0_f32 } else { 1.0_f32 }, ring), StrokeKind::Outside);
                 let label = if mode == ThemeMode::System {
-                    format!("Automatico · {}", if system_dark { "scuro" } else { "chiaro" })
+                    trf("Automatico · {}", &[("", &if system_dark { tr("scuro") } else { tr("chiaro") })])
                 } else {
                     mode.label().to_owned()
                 };
@@ -330,7 +332,7 @@ fn accent_picker(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool) 
             if resp.clicked() {
                 s.accent = accent;
             }
-            resp.on_hover_text(name);
+            resp.on_hover_text(tr(name));
         }
         // la ruota: un anello con tutte le tinte
         let (rect, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
@@ -358,7 +360,7 @@ fn accent_picker(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool) 
         if resp.clicked() {
             open = !open;
         }
-        resp.on_hover_text("Colore personalizzato");
+        resp.on_hover_text(tr("Colore personalizzato"));
     });
     let ot = crate::ui::fade(ui.ctx(), "accent-wheel-anim", open, 0.18);
     if open || ot > 0.01 {
@@ -371,7 +373,7 @@ fn accent_picker(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool) 
                     color_wheel(ui, p, &mut s.accent);
                 });
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Codice").color(p.text2).size(13.0));
+                    ui.label(RichText::new(tr("Codice")).color(p.text2).size(13.0));
                     let hex_id = Id::new("accent-hex");
                     let mut hex = ui.ctx().data(|d| d.get_temp::<(String, [u8; 3])>(hex_id))
                         .filter(|(_, rgb)| *rgb == s.accent.0)
@@ -383,7 +385,7 @@ fn accent_picker(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool) 
                     }
                     ui.ctx().data_mut(|d| d.insert_temp(hex_id, (hex, s.accent.0)));
                     ui.add_space(16.0);
-                    ui.label(RichText::new("Anteprima").color(p.text2).size(13.0));
+                    ui.label(RichText::new(tr("Anteprima")).color(p.text2).size(13.0));
                     ui.add_space(4.0);
                     let preview = Palette::new(s.theme.resolve(system_dark), s.accent);
                     let (rect, _) = ui.allocate_exact_size(vec2(220.0, 116.0), Sense::hover());
@@ -391,7 +393,7 @@ fn accent_picker(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool) 
                     ui.add_space(8.0);
                     let warn = theme::contrast(preview.accent, preview.bg) < 3.0;
                     if warn {
-                        ui.label(RichText::new("Poco contrasto con lo sfondo: scegli un colore più deciso").color(p.muted).size(12.0));
+                        ui.label(RichText::new(tr("Poco contrasto con lo sfondo: scegli un colore più deciso")).color(p.muted).size(12.0));
                     }
                 });
             });
@@ -416,11 +418,11 @@ fn accent_preview(ui: &Ui, rect: egui::Rect, t: &Palette) {
     let tg = egui::Rect::from_min_size(pos2(rect.left() + 12.0, bar.bottom() + 16.0), vec2(36.0, 20.0));
     painter.rect_filled(tg, 10, t.accent);
     painter.circle_filled(pos2(tg.right() - 10.0, tg.center().y), 7.0, t.on_accent);
-    painter.text(pos2(tg.right() + 10.0, tg.center().y), Align2::LEFT_CENTER, "Protezione attiva", FontId::proportional(12.0), t.text);
+    painter.text(pos2(tg.right() + 10.0, tg.center().y), Align2::LEFT_CENTER, tr("Protezione attiva"), FontId::proportional(12.0), t.text);
     // pulsante principale
     let btn = egui::Rect::from_min_size(pos2(rect.left() + 12.0, tg.bottom() + 12.0), vec2(96.0, 24.0));
     painter.rect_filled(btn, 6, t.accent);
-    painter.text(btn.center(), Align2::CENTER_CENTER, "Inizia", medium(12.0), t.on_accent);
+    painter.text(btn.center(), Align2::CENTER_CENTER, tr("Inizia"), medium(12.0), t.on_accent);
 }
 
 /// Controllo a segmenti, come le scelte rapide di Firefox.
@@ -442,57 +444,73 @@ fn segments<T: PartialEq + Copy>(ui: &mut Ui, p: &Palette, value: &mut T, option
     });
 }
 
+/// Lingue con il loro nome scritto nella lingua stessa: chi non legge quella attuale trova
+/// comunque la propria.
+fn language_choice(ui: &mut Ui, p: &Palette, s: &mut Settings) {
+    let mut lang = s.lang();
+    let options: Vec<(crate::i18n::Lang, &str)> = crate::i18n::Lang::ALL.iter().map(|l| (*l, l.native_name())).collect();
+    segments(ui, p, &mut lang, &options, 112.0);
+    if Some(lang) != s.language {
+        s.language = Some(lang);
+    }
+}
+
 fn sleep_choice(ui: &mut Ui, p: &Palette, s: &mut Settings) {
-    segments(ui, p, &mut s.sleep_tabs_after_min, &[(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "1 ora"), (0, "Mai")], 72.0);
+    segments(ui, p, &mut s.sleep_tabs_after_min, &[(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, tr("1 ora")), (0, tr("Mai"))], 72.0);
 }
 
 fn general_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
-    group(ui, p, "Avvio");
-    checkbox(ui, p, &mut s.restore_session, "Riapri finestre e schede precedenti");
+    group(ui, p, tr("Lingua"));
+    language_choice(ui, p, s);
+    ui.add_space(4.0);
+    note(ui, p, tr("Menu e impostazioni cambiano subito. Ai siti la lingua preferita arriva dal prossimo avvio"));
 
-    group(ui, p, "Aggiornamenti di Renvo");
-    note(ui, p, &format!("Versione {}", crate::update::CURRENT));
-    checkbox(ui, p, &mut s.auto_update, "Installa automaticamente gli aggiornamenti (consigliato)");
-    ui.label(RichText::new("Renvo chiede a GitHub se c'è una versione nuova all'avvio e ogni 30 minuti; GitHub vede solo l'indirizzo IP e la versione. Disattivato, nessuna richiesta parte").color(p.muted).size(12.0));
+    group(ui, p, tr("Avvio"));
+    checkbox(ui, p, &mut s.restore_session, tr("Riapri finestre e schede precedenti"));
 
-    group(ui, p, "Schede");
-    checkbox(ui, p, &mut s.open_tabs_next, "Apri le nuove schede accanto a quella attuale");
-    checkbox(ui, p, &mut s.switch_to_new_tabs, "Passa subito alle schede aperte dai link");
-    checkbox(ui, p, &mut s.close_window_with_last_tab, "Chiudi Renvo quando chiudi l'ultima scheda");
+    group(ui, p, tr("Aggiornamenti di Renvo"));
+    note(ui, p, &trf("Versione {}", &[("", &crate::update::CURRENT)]));
+    checkbox(ui, p, &mut s.auto_update, tr("Installa automaticamente gli aggiornamenti (consigliato)"));
+    ui.label(RichText::new(tr("Renvo chiede a GitHub se c'è una versione nuova all'avvio e ogni 30 minuti; GitHub vede solo l'indirizzo IP e la versione. Disattivato, nessuna richiesta parte")).color(p.muted).size(12.0));
+
+    group(ui, p, tr("Schede"));
+    checkbox(ui, p, &mut s.open_tabs_next, tr("Apri le nuove schede accanto a quella attuale"));
+    checkbox(ui, p, &mut s.switch_to_new_tabs, tr("Passa subito alle schede aperte dai link"));
+    checkbox(ui, p, &mut s.close_window_with_last_tab, tr("Chiudi Renvo quando chiudi l'ultima scheda"));
     ui.add_space(8.0);
-    note(ui, p, "Sospendi le schede in background inattive da più di");
+    note(ui, p, tr("Sospendi le schede in background inattive da più di"));
     sleep_choice(ui, p, s);
     ui.add_space(4.0);
-    ui.label(RichText::new("Una scheda sospesa libera tutta la memoria del motore e si ricarica quando la riapri").color(p.muted).size(12.0));
+    ui.label(RichText::new(tr("Una scheda sospesa libera tutta la memoria del motore e si ricarica quando la riapri")).color(p.muted).size(12.0));
 
-    group(ui, p, "Prestazioni");
-    checkbox(ui, p, &mut s.hardware_acceleration, "Usa l'accelerazione hardware quando disponibile");
-    ui.label(RichText::new("Le pagine vengono disegnate dalla scheda video. Disattivala solo se vedi pagine nere, sfarfallii o colori sbagliati: Renvo userà il processore. Vale dal prossimo avvio").color(p.muted).size(12.0));
+    group(ui, p, tr("Prestazioni"));
+    checkbox(ui, p, &mut s.hardware_acceleration, tr("Usa l'accelerazione hardware quando disponibile"));
+    ui.label(RichText::new(tr("Le pagine vengono disegnate dalla scheda video. Disattivala solo se vedi pagine nere, sfarfallii o colori sbagliati: Renvo userà il processore. Vale dal prossimo avvio")).color(p.muted).size(12.0));
 }
 
 fn appearance_section(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: bool, logo: Option<&egui::TextureHandle>) {
-    group(ui, p, "Tema dell'app");
+    group(ui, p, tr("Tema dell'app"));
     theme_cards(ui, p, s, system_dark);
 
-    group(ui, p, "Colore d'accento");
-    note(ui, p, "Colora lo scudo, la selezione e i pulsanti principali. Le superfici restano neutre");
+    group(ui, p, tr("Colore d'accento"));
+    note(ui, p, tr("Colora lo scudo, la selezione e i pulsanti principali. Le superfici restano neutre"));
     ui.add_space(4.0);
     accent_picker(ui, p, s, system_dark);
 
-    group(ui, p, "Barra degli strumenti");
-    note(ui, p, "Densità");
-    segments(ui, p, &mut s.density, &[(Density::Compatta, "Compatta"), (Density::Normale, "Normale"), (Density::Ampia, "Ampia")], 96.0);
+    group(ui, p, tr("Barra degli strumenti"));
+    note(ui, p, tr("Densità"));
+    segments(ui, p, &mut s.density, &[(Density::Compatta, tr("Compatta")), (Density::Normale, tr("Normale")), (Density::Ampia, tr("Ampia"))], 96.0);
     ui.add_space(8.0);
-    checkbox(ui, p, &mut s.show_home_button, "Mostra il pulsante Pagina iniziale");
-    checkbox(ui, p, &mut s.trim_urls, "Nascondi https:// e www. nella barra degli indirizzi");
-    checkbox(ui, p, &mut s.show_zoom_badge, "Mostra il livello di zoom nella barra degli indirizzi");
+    checkbox(ui, p, &mut s.show_home_button, tr("Mostra il pulsante Pagina iniziale"));
+    checkbox(ui, p, &mut s.trim_urls, tr("Nascondi https:// e www. nella barra degli indirizzi"));
+    checkbox(ui, p, &mut s.show_zoom_badge, tr("Mostra il livello di zoom nella barra degli indirizzi"));
 
-    group(ui, p, "Animazioni");
-    checkbox(ui, p, &mut s.reduce_motion, "Riduci le animazioni dell'interfaccia");
+    group(ui, p, tr("Animazioni"));
+    checkbox(ui, p, &mut s.reduce_motion, tr("Riduci le animazioni dell'interfaccia"));
 
     group(ui, p, "Zoom");
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Zoom predefinito").color(p.text2).size(13.0));
+        ui.label(RichText::new(tr("Zoom predefinito")).color(p.text2).size(13.0));
         ui.add_space(8.0);
         let mut percent = (s.default_zoom * 100.0).round() as i32;
         let options: Vec<(i32, String)> = [50, 67, 80, 90, 100, 110, 120, 133, 150, 170, 200]
@@ -504,49 +522,49 @@ fn appearance_section(ui: &mut Ui, p: &Palette, s: &mut Settings, system_dark: b
         s.default_zoom = percent as f32 / 100.0;
     });
 
-    group(ui, p, "Pagina iniziale");
-    note(ui, p, "Logo");
-    segments(ui, p, &mut s.ntp_logo, &[(LogoSize::Nascosto, "Nascosto"), (LogoSize::Piccolo, "Piccolo"), (LogoSize::Medio, "Medio"), (LogoSize::Grande, "Grande")], 88.0);
+    group(ui, p, tr("Pagina iniziale"));
+    note(ui, p, tr("Logo"));
+    segments(ui, p, &mut s.ntp_logo, &[(LogoSize::Nascosto, tr("Nascosto")), (LogoSize::Piccolo, tr("Piccolo")), (LogoSize::Medio, tr("Medio")), (LogoSize::Grande, tr("Grande"))], 88.0);
     if let Some(logo) = logo && s.ntp_logo != LogoSize::Nascosto {
         ui.add_space(8.0);
         let side = s.ntp_logo.points() * 0.5;
         ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(side, side)));
     }
     ui.add_space(12.0);
-    note(ui, p, "Widget sotto la barra di ricerca");
-    checkbox(ui, p, &mut s.ntp_clock, "Orologio e data");
-    checkbox(ui, p, &mut s.ntp_top_sites, "Siti più visitati, dalla cronologia");
-    checkbox(ui, p, &mut s.ntp_notes, "Nota veloce, salvata solo su questo PC");
-    checkbox(ui, p, &mut s.ntp_shortcuts, "Scorciatoie da tastiera");
-    checkbox(ui, p, &mut s.ntp_stats, "Riepilogo protezioni: tracker, pop-up e link ripuliti finora");
+    note(ui, p, tr("Widget sotto la barra di ricerca"));
+    checkbox(ui, p, &mut s.ntp_clock, tr("Orologio e data"));
+    checkbox(ui, p, &mut s.ntp_top_sites, tr("Siti più visitati, dalla cronologia"));
+    checkbox(ui, p, &mut s.ntp_notes, tr("Nota veloce, salvata solo su questo PC"));
+    checkbox(ui, p, &mut s.ntp_shortcuts, tr("Scorciatoie da tastiera"));
+    checkbox(ui, p, &mut s.ntp_stats, tr("Riepilogo protezioni: tracker, pop-up e link ripuliti finora"));
 }
 
 fn home_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
-    group(ui, p, "Nuove finestre e schede");
-    note(ui, p, "Scegli cosa vedere all'apertura della pagina iniziale, di nuove finestre e di nuove schede");
+    group(ui, p, tr("Nuove finestre e schede"));
+    note(ui, p, tr("Scegli cosa vedere all'apertura della pagina iniziale, di nuove finestre e di nuove schede"));
     ui.add_space(8.0);
     egui::Grid::new("home-grid").num_columns(2).spacing([24.0, 12.0]).show(ui, |ui| {
-        ui.label(RichText::new("Pagina iniziale e nuove finestre").color(p.text).size(14.0));
+        ui.label(RichText::new(tr("Pagina iniziale e nuove finestre")).color(p.text).size(14.0));
         combo(ui, "home-mode", &mut s.home_mode, &[
-            (HomeMode::Renvo, "Pagina iniziale di Renvo (predefinita)"),
-            (HomeMode::Personalizzata, "Indirizzo personalizzato"),
-            (HomeMode::Vuota, "Pagina vuota"),
+            (HomeMode::Renvo, tr("Pagina iniziale di Renvo (predefinita)")),
+            (HomeMode::Personalizzata, tr("Indirizzo personalizzato")),
+            (HomeMode::Vuota, tr("Pagina vuota")),
         ], 280.0);
         ui.end_row();
         if s.home_mode == HomeMode::Personalizzata {
             ui.label("");
-            ui.add(egui::TextEdit::singleline(&mut s.home_page).hint_text("Incolla un indirizzo").desired_width(280.0));
+            ui.add(egui::TextEdit::singleline(&mut s.home_page).hint_text(tr("Incolla un indirizzo")).desired_width(280.0));
             ui.end_row();
         }
-        ui.label(RichText::new("Nuove schede").color(p.text).size(14.0));
+        ui.label(RichText::new(tr("Nuove schede")).color(p.text).size(14.0));
         combo(ui, "newtab-mode", &mut s.new_tab_mode, &[
-            (NewTabMode::Renvo, "Pagina iniziale di Renvo (predefinita)"),
-            (NewTabMode::Vuota, "Pagina vuota"),
+            (NewTabMode::Renvo, tr("Pagina iniziale di Renvo (predefinita)")),
+            (NewTabMode::Vuota, tr("Pagina vuota")),
         ], 280.0);
         ui.end_row();
     });
     ui.add_space(8.0);
-    if small_button(ui, p, "Ripristina predefiniti", false).clicked() {
+    if small_button(ui, p, tr("Ripristina predefiniti"), false).clicked() {
         let d = Settings::default();
         s.home_mode = d.home_mode;
         s.home_page = d.home_page;
@@ -559,12 +577,12 @@ fn home_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
         s.ntp_top_sites = d.ntp_top_sites;
     }
     ui.add_space(12.0);
-    note(ui, p, "Logo, barra di ricerca e widget della pagina iniziale sono in Personalizzazione");
+    note(ui, p, tr("Logo, barra di ricerca e widget della pagina iniziale sono in Personalizzazione"));
 }
 
 fn search_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
-    group(ui, p, "Motore di ricerca predefinito");
-    note(ui, p, "Questo è il motore di ricerca predefinito usato nella barra degli indirizzi e nella pagina iniziale");
+    group(ui, p, tr("Motore di ricerca predefinito"));
+    note(ui, p, tr("Questo è il motore di ricerca predefinito usato nella barra degli indirizzi e nella pagina iniziale"));
     ui.add_space(4.0);
     ui.add_space(4.0);
     // Icona di ogni motore: non è inclusa in Renvo, la consegna il sito del motore (come fa
@@ -598,22 +616,22 @@ fn search_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
         ui.add_space(4.0);
     }
     ui.add_space(4.0);
-    ui.label(RichText::new("I nomi e le icone dei motori di ricerca sono marchi dei rispettivi proprietari. Le icone non sono incluse in Renvo: le scarica il browser dal sito di ciascun motore, come le icone di ogni sito che visiti").color(p.muted).size(12.0));
+    ui.label(RichText::new(tr("I nomi e le icone dei motori di ricerca sono marchi dei rispettivi proprietari. Le icone non sono incluse in Renvo: le scarica il browser dal sito di ciascun motore, come le icone di ogni sito che visiti")).color(p.muted).size(12.0));
 
-    group(ui, p, "Suggerimenti di ricerca");
-    checkbox(ui, p, &mut s.search_suggestions, "Mostra i suggerimenti del motore di ricerca mentre scrivi");
+    group(ui, p, tr("Suggerimenti di ricerca"));
+    checkbox(ui, p, &mut s.search_suggestions, tr("Mostra i suggerimenti del motore di ricerca mentre scrivi"));
     let provider = match s.search {
-        SearchEngine::Startpage => "DuckDuckGo, perché Startpage non offre suggerimenti pubblici",
+        SearchEngine::Startpage => tr("DuckDuckGo, perché Startpage non offre suggerimenti pubblici"),
         other => other.label(),
     };
-    ui.label(RichText::new(format!("Il testo scritto nella barra viene inviato a {provider}")).color(p.muted).size(12.0));
+    ui.label(RichText::new(trf("Il testo scritto nella barra viene inviato a {provider}", &[("provider", &provider)])).color(p.muted).size(12.0));
     ui.add_space(4.0);
-    checkbox(ui, p, &mut s.suggest_in_private, "Mostra i suggerimenti di ricerca anche nelle finestre anonime");
+    checkbox(ui, p, &mut s.suggest_in_private, tr("Mostra i suggerimenti di ricerca anche nelle finestre anonime"));
 
-    group(ui, p, "Barra degli indirizzi");
-    note(ui, p, "Quando scrivi nella barra degli indirizzi, suggerisci");
-    checkbox(ui, p, &mut s.suggest_history, "Pagine della cronologia");
-    checkbox(ui, p, &mut s.suggest_tabs, "Schede aperte");
+    group(ui, p, tr("Barra degli indirizzi"));
+    note(ui, p, tr("Quando scrivi nella barra degli indirizzi, suggerisci"));
+    checkbox(ui, p, &mut s.suggest_history, tr("Pagine della cronologia"));
+    checkbox(ui, p, &mut s.suggest_tabs, tr("Schede aperte"));
 }
 
 /// Riquadro di un livello di protezione, come le schede di Firefox; quello scelto si apre e
@@ -636,21 +654,21 @@ fn protection_card(ui: &mut Ui, p: &Palette, s: &mut Settings, level: Protection
         ui.add_space(8.0);
         if level == ProtectionLevel::Personalizzata {
             ui.add_space(4.0);
-            checkbox(ui, p, &mut s.custom_trackers, "Tracker e contenuti traccianti (EasyPrivacy, filtri privacy di uBlock Origin)");
-            checkbox(ui, p, &mut s.custom_ads, "Pubblicità (EasyList)");
-            checkbox(ui, p, &mut s.custom_third_party, "Frame e font caricati da altri domini");
-            checkbox(ui, p, &mut s.custom_fingerprinting, "Fingerprinter: presentati come Firefox, il profilo più diffuso");
+            checkbox(ui, p, &mut s.custom_trackers, tr("Tracker e contenuti traccianti (EasyPrivacy, filtri privacy di uBlock Origin)"));
+            checkbox(ui, p, &mut s.custom_ads, tr("Pubblicità (EasyList)"));
+            checkbox(ui, p, &mut s.custom_third_party, tr("Frame e font caricati da altri domini"));
+            checkbox(ui, p, &mut s.custom_fingerprinting, tr("Fingerprinter: presentati come Firefox, il profilo più diffuso"));
         } else {
-            ui.label(RichText::new("Renvo blocca:").color(p.text2).size(13.0));
+            ui.label(RichText::new(tr("Renvo blocca:")).color(p.text2).size(13.0));
             ui.add_space(4.0);
             let mut items = vec![
-                "Tracker e contenuti traccianti",
-                "Pubblicità e reti pubblicitarie",
-                "Pop-up aperti senza un tuo clic",
-                "Fingerprinter: Renvo si presenta come Firefox",
+                tr("Tracker e contenuti traccianti"),
+                tr("Pubblicità e reti pubblicitarie"),
+                tr("Pop-up aperti senza un tuo clic"),
+                tr("Fingerprinter: Renvo si presenta come Firefox"),
             ];
             if level == ProtectionLevel::Restrittiva {
-                items.push("Frame e font caricati da altri domini");
+                items.push(tr("Frame e font caricati da altri domini"));
             }
             for item in items {
                 ui.horizontal(|ui| {
@@ -671,70 +689,70 @@ fn protection_card(ui: &mut Ui, p: &Palette, s: &mut Settings, level: Protection
 }
 
 fn privacy_section(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings) {
-    group(ui, p, "Protezione antitracciamento avanzata");
-    note(ui, p, "I tracker ti seguono online per raccogliere informazioni sulle tue abitudini e i tuoi interessi. Renvo li blocca, insieme alle pubblicità, prima che la richiesta parta");
-    if row_with_button(ui, p, "Liste: EasyList, EasyPrivacy, filtri privacy di uBlock Origin", "Gestisci eccezioni…") {
+    group(ui, p, tr("Protezione antitracciamento avanzata"));
+    note(ui, p, tr("I tracker ti seguono online per raccogliere informazioni sulle tue abitudini e i tuoi interessi. Renvo li blocca, insieme alle pubblicità, prima che la richiesta parta"));
+    if row_with_button(ui, p, tr("Liste: EasyList, EasyPrivacy, filtri privacy di uBlock Origin"), tr("Gestisci eccezioni…")) {
         b.overlays.exceptions = Some(ExceptionList::Shield);
     }
     ui.add_space(8.0);
     for level in ProtectionLevel::ALL {
         protection_card(ui, p, s, level);
     }
-    checkbox(ui, p, &mut s.strip_tracking_params, "Rimuovi dai link i parametri di tracciamento (utm, fbclid, gclid e simili)");
-    checkbox(ui, p, &mut s.cosmetic_filtering, "Nascondi gli spazi vuoti lasciati dalle pubblicità bloccate");
+    checkbox(ui, p, &mut s.strip_tracking_params, tr("Rimuovi dai link i parametri di tracciamento (utm, fbclid, gclid e simili)"));
+    checkbox(ui, p, &mut s.cosmetic_filtering, tr("Nascondi gli spazi vuoti lasciati dalle pubblicità bloccate"));
 
-    group(ui, p, "Scudi");
-    note(ui, p, "Protezioni in più, come gli Shields di Brave. Ognuna si può cambiare per un singolo sito dal lucchetto nella barra degli indirizzi");
+    group(ui, p, tr("Scudi"));
+    note(ui, p, tr("Protezioni in più, come gli Shields di Brave. Ognuna si può cambiare per un singolo sito dal lucchetto nella barra degli indirizzi"));
     ui.add_space(4.0);
-    checkbox(ui, p, &mut s.block_scripts, "Blocca JavaScript su tutti i siti");
-    ui.label(RichText::new("Pagine più leggere e senza tracciamento via script, ma molti siti smettono di funzionare. Puoi riattivarlo sito per sito").color(p.muted).size(12.0));
+    checkbox(ui, p, &mut s.block_scripts, tr("Blocca JavaScript su tutti i siti"));
+    ui.label(RichText::new(tr("Pagine più leggere e senza tracciamento via script, ma molti siti smettono di funzionare. Puoi riattivarlo sito per sito")).color(p.muted).size(12.0));
     if !s.script_allowed_sites.is_empty() || !s.script_blocked_sites.is_empty() {
-        ui.label(RichText::new(format!(
+        ui.label(RichText::new(trf(
             "Eccezioni: JavaScript consentito su {}, bloccato su {}",
-            s.script_allowed_sites.len(),
-            s.script_blocked_sites.len()
+            &[("", &s.script_allowed_sites.len()), ("", &s.script_blocked_sites.len())],
         )).color(p.muted).size(12.0));
     }
     ui.add_space(8.0);
-    note(ui, p, "Fingerprinting");
-    segments(ui, p, &mut s.fingerprint_mode, &[(FingerprintMode::Consenti, "Consenti"), (FingerprintMode::Standard, "Standard"), (FingerprintMode::Rigoroso, "Rigoroso")], 96.0);
+    note(ui, p, tr("Fingerprinting"));
+    segments(ui, p, &mut s.fingerprint_mode, &[(FingerprintMode::Consenti, tr("Consenti")), (FingerprintMode::Standard, tr("Standard")), (FingerprintMode::Rigoroso, tr("Rigoroso"))], 96.0);
     ui.add_space(4.0);
     ui.label(RichText::new(match s.fingerprint_mode {
-        FingerprintMode::Consenti => "I siti vedono Renvo per quello che è",
-        FingerprintMode::Standard => "Renvo si presenta come Firefox, il profilo più diffuso",
-        FingerprintMode::Rigoroso => "In più: valori hardware generici e piccole variazioni casuali nelle letture del canvas, diverse per ogni sito",
+        FingerprintMode::Consenti => tr("I siti vedono Renvo per quello che è"),
+        FingerprintMode::Standard => tr("Renvo si presenta come Firefox, il profilo più diffuso"),
+        FingerprintMode::Rigoroso => tr("In più: valori hardware generici e piccole variazioni casuali nelle letture del canvas, diverse per ogni sito"),
     }).color(p.muted).size(12.0));
     ui.add_space(8.0);
-    checkbox(ui, p, &mut s.block_social_embeds, "Blocca pulsanti e riquadri dei social (Facebook, X, LinkedIn e simili)");
-    checkbox(ui, p, &mut s.block_cookie_notices, "Nascondi i banner dei cookie (EasyList Cookie)");
-    checkbox(ui, p, &mut s.forget_sites_on_close, "Dimentica cookie e dati di un sito quando ne chiudi l'ultima scheda");
+    checkbox(ui, p, &mut s.block_social_embeds, tr("Blocca pulsanti e riquadri dei social (Facebook, X, LinkedIn e simili)"));
+    checkbox(ui, p, &mut s.block_cookie_notices, tr("Nascondi i banner dei cookie (EasyList Cookie)"));
+    checkbox(ui, p, &mut s.forget_sites_on_close, tr("Dimentica cookie e dati di un sito quando ne chiudi l'ultima scheda"));
 
-    group(ui, p, "Preferenze privacy dei siti web");
-    checkbox(ui, p, &mut s.global_privacy_control, "Comunica ai siti web di non vendere né condividere i miei dati (Global Privacy Control)");
+    group(ui, p, tr("Preferenze privacy dei siti web"));
+    checkbox(ui, p, &mut s.global_privacy_control, tr("Comunica ai siti web di non vendere né condividere i miei dati (Global Privacy Control)"));
 
-    group(ui, p, "Cookie e dati dei siti web");
-    note(ui, p, &format!("Cookie, dati dei siti e cache sono salvati in {}", crate::settings::profile_dir().display()));
+    group(ui, p, tr("Cookie e dati dei siti web"));
+    note(ui, p, &trf("Cookie, dati dei siti e cache sono salvati in {}", &[("", &crate::settings::profile_dir().display())]));
     ui.horizontal(|ui| {
-        if small_button(ui, p, "Elimina dati…", false).clicked() {
+        if small_button(ui, p, tr("Elimina dati…"), false).clicked() {
             b.overlays.clear_dialog = true;
         }
     });
     ui.add_space(4.0);
-    checkbox(ui, p, &mut s.clear_on_exit, "Elimina cookie e dati dei siti web alla chiusura di Renvo");
+    checkbox(ui, p, &mut s.clear_on_exit, tr("Elimina cookie e dati dei siti web alla chiusura di Renvo"));
 
-    group(ui, p, "Cronologia");
-    checkbox(ui, p, &mut s.remember_history, "Ricorda la cronologia di navigazione");
+    group(ui, p, tr("Cronologia"));
+    checkbox(ui, p, &mut s.remember_history, tr("Ricorda la cronologia di navigazione"));
     let count = b.history.entries.len();
-    ui.label(RichText::new(format!("{} pagine. Resta solo su questo PC e serve ai suggerimenti della barra degli indirizzi. Le finestre anonime non la salvano", fmt_count(count as u64))).color(p.muted).size(12.0));
+    ui.label(RichText::new(trf("{} pagine. Resta solo su questo PC e serve ai suggerimenti della barra degli indirizzi. Le finestre anonime non la salvano", &[("", &fmt_count(count as u64))])).color(p.muted).size(12.0));
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if small_button(ui, p, "Cancella cronologia", false).clicked() {
+        if small_button(ui, p, tr("Cancella cronologia"), false).clicked() {
             b.clear_history();
         }
     });
 
-    group(ui, p, "Permessi");
+    group(ui, p, tr("Permessi"));
     for (key, label) in PERMISSIONS {
+        let label = tr(label);
         let glyph = match key {
             "location" => ic::GLOBE,
             "notifications" => ic::ALERT,
@@ -746,7 +764,7 @@ fn privacy_section(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings) 
             ui.label(theme::icon(glyph, p.muted));
             ui.label(RichText::new(label).color(p.text).size(14.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                clicked = small_button(ui, p, "Impostazioni…", false).clicked();
+                clicked = small_button(ui, p, tr("Impostazioni…"), false).clicked();
             });
         });
         if clicked {
@@ -757,29 +775,90 @@ fn privacy_section(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings) 
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 120.0);
-            checkbox(ui, p, &mut s.block_popups, "Blocca finestre pop-up");
+            checkbox(ui, p, &mut s.block_popups, tr("Blocca finestre pop-up"));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if small_button(ui, p, "Eccezioni…", false).clicked() {
+            if small_button(ui, p, tr("Eccezioni…"), false).clicked() {
                 b.overlays.exceptions = Some(ExceptionList::Popups);
             }
         });
     });
 
-    group(ui, p, "Modalità solo HTTPS");
-    note(ui, p, "HTTPS offre una connessione sicura e cifrata fra Renvo e i siti. Se un sito non lo supporta puoi aprirlo in HTTP dal pannello delle protezioni");
+    group(ui, p, tr("Modalità solo HTTPS"));
+    note(ui, p, tr("HTTPS offre una connessione sicura e cifrata fra Renvo e i siti. Se un sito non lo supporta puoi aprirlo in HTTP dal pannello delle protezioni"));
     for (mode, label) in [
-        (HttpsMode::TutteLeFinestre, "Attiva la modalità solo HTTPS in tutte le finestre"),
-        (HttpsMode::SoloAnonime, "Attiva la modalità solo HTTPS solo nelle finestre anonime"),
-        (HttpsMode::Disattivata, "Non attivare la modalità solo HTTPS"),
+        (HttpsMode::TutteLeFinestre, tr("Attiva la modalità solo HTTPS in tutte le finestre")),
+        (HttpsMode::SoloAnonime, tr("Attiva la modalità solo HTTPS solo nelle finestre anonime")),
+        (HttpsMode::Disattivata, tr("Non attivare la modalità solo HTTPS")),
     ] {
         if radio(ui, p, s.https_mode == mode, label, "") {
             s.https_mode = mode;
         }
     }
-    if row_with_button(ui, p, "", "Gestisci eccezioni…") {
+    if row_with_button(ui, p, "", tr("Gestisci eccezioni…")) {
         b.overlays.exceptions = Some(ExceptionList::Https);
     }
+}
+
+/// Versione installata, ultima disponibile, ultimo controllo e "Controlla aggiornamenti".
+fn updates_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
+    use crate::update::Phase;
+    group(ui, p, tr("Aggiornamenti"));
+    let st = crate::update::status();
+    let value_row = |ui: &mut Ui, label: &str, value: &str| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(28.0);
+            ui.label(RichText::new(label).color(p.text2).size(13.0));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(value).font(mono(13.0)).color(p.text));
+            });
+        });
+    };
+    value_row(ui, tr("Versione installata"), crate::update::CURRENT);
+    value_row(ui, tr("Ultima versione disponibile"), st.latest.as_deref().unwrap_or("–"));
+    let last = st.last_check.map(crate::ui::fmt_date_time).unwrap_or_else(|| tr("Mai controllato").to_owned());
+    value_row(ui, tr("Ultimo controllo"), &last);
+    ui.add_space(8.0);
+
+    if !crate::update::enabled() {
+        note(ui, p, tr("Gli aggiornamenti valgono per Renvo installato con il setup"));
+        return;
+    }
+    let busy = matches!(st.phase, Phase::Checking | Phase::Downloading { .. });
+    if busy {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+    }
+    let (text, color) = match (&st.phase, &b.update_ready) {
+        (_, Some(ready)) => (trf("Renvo {} è pronto: riavvia per installarlo", &[("", &ready.version)]), p.text),
+        (Phase::Checking, _) => (tr("Controllo in corso…").to_owned(), p.muted),
+        (Phase::Downloading { done, total: Some(total) }, _) if *total > 0 => {
+            (trf("Download dell'aggiornamento… {}%", &[("", &(done * 100 / total))]), p.muted)
+        },
+        (Phase::Downloading { .. }, _) => (tr("Download dell'aggiornamento…").to_owned(), p.muted),
+        (Phase::Failed(e), _) => (trf("Ultimo tentativo non riuscito: {}", &[("", e)]), p.negative),
+        (Phase::Idle, None) if st.latest.as_deref().is_some_and(|v| !crate::update::is_newer(v, crate::update::CURRENT)) => {
+            (tr("Renvo è aggiornato").to_owned(), p.text2)
+        },
+        (Phase::Idle, None) => (String::new(), p.muted),
+    };
+    ui.horizontal(|ui| {
+        ui.set_min_height(32.0);
+        ui.add(egui::Label::new(RichText::new(text).color(color).size(13.0)).wrap());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if b.update_ready.is_some() {
+                if small_button(ui, p, tr("Riavvia e aggiorna"), true).clicked() {
+                    b.overlays.update_confirm = true;
+                }
+            } else {
+                ui.add_enabled_ui(!busy, |ui| {
+                    if small_button(ui, p, tr("Controlla aggiornamenti"), false).clicked() {
+                        crate::update::check_now();
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                    }
+                });
+            }
+        });
+    });
 }
 
 fn about_section(b: &mut Browser, ui: &mut Ui, p: &Palette) {
@@ -791,29 +870,31 @@ fn about_section(b: &mut Browser, ui: &mut Ui, p: &Palette) {
         ui.add_space(8.0);
         ui.vertical(|ui| {
             ui.label(RichText::new("Renvo").font(medium(22.0)).color(p.text));
-            ui.label(RichText::new(format!("Versione {}", env!("CARGO_PKG_VERSION"))).font(mono(12.0)).color(p.muted));
+            ui.label(RichText::new(trf("Versione {}", &[("", &env!("CARGO_PKG_VERSION"))])).font(mono(12.0)).color(p.muted));
         });
     });
     ui.add_space(12.0);
-    note(ui, p, "Browser open source scritto in Rust. Motore web Servo 0.9, nato in Mozilla Research. Blocco dei contenuti con adblock-rust, il motore di filtri di Brave. Distribuito con licenza MPL 2.0");
+    note(ui, p, tr("Browser open source scritto in Rust. Motore web Servo 0.9, nato in Mozilla Research. Blocco dei contenuti con adblock-rust, il motore di filtri di Brave. Distribuito con licenza MPL 2.0"));
     ui.add_space(4.0);
-    note(ui, p, "Nessuna telemetria: Renvo non raccoglie dati su di te né sul tuo uso del browser");
+    note(ui, p, tr("Nessuna telemetria: Renvo non raccoglie dati su di te né sul tuo uso del browser"));
     ui.add_space(8.0);
     let repo = format!("https://github.com/{}", crate::update::REPO);
-    ui.hyperlink_to(format!("Codice sorgente: github.com/{}", crate::update::REPO), &repo);
-    ui.hyperlink_to("Informativa sulla privacy", format!("{repo}/blob/main/PRIVACY.md"));
-    ui.hyperlink_to("Licenze di terze parti", format!("{repo}/blob/main/THIRD-PARTY-NOTICES.md"));
-    ui.hyperlink_to("Segnala un problema di sicurezza", format!("{repo}/blob/main/SECURITY.md"));
+    ui.hyperlink_to(trf("Codice sorgente: github.com/{}", &[("", &crate::update::REPO)]), &repo);
+    ui.hyperlink_to(tr("Informativa sulla privacy"), format!("{repo}/blob/main/PRIVACY.md"));
+    ui.hyperlink_to(tr("Licenze di terze parti"), format!("{repo}/blob/main/THIRD-PARTY-NOTICES.md"));
+    ui.hyperlink_to(tr("Segnala un problema di sicurezza"), format!("{repo}/blob/main/SECURITY.md"));
 
-    group(ui, p, "Dati e statistiche");
-    ui.label(RichText::new(format!("Dati e profilo: {}", crate::settings::data_dir().display())).font(mono(12.0)).color(p.muted));
+    updates_panel(b, ui, p);
+
+    group(ui, p, tr("Dati e statistiche"));
+    ui.label(RichText::new(trf("Dati e profilo: {}", &[("", &crate::settings::data_dir().display())])).font(mono(12.0)).color(p.muted));
     ui.add_space(8.0);
     let t = b.shared.shield.borrow().totals.clone();
     let rows = [
-        ("Richieste bloccate", t.blocked),
-        ("Pop-up fermati", t.popups),
-        ("Parametri di tracciamento rimossi", t.params),
-        ("Connessioni portate su HTTPS", t.upgrades),
+        (tr("Richieste bloccate"), t.blocked),
+        (tr("Pop-up fermati"), t.popups),
+        (tr("Parametri di tracciamento rimossi"), t.params),
+        (tr("Connessioni portate su HTTPS"), t.upgrades),
     ];
     for (label, n) in rows {
         ui.horizontal(|ui| {
@@ -853,6 +934,7 @@ pub fn settings_window(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     ui.add_space(8.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (i, (name, glyph)) in SECTIONS.iter().enumerate() {
+                        let name = &tr(name);
                         let selected = b.overlays.settings_section == i && b.overlays.settings_query.is_empty();
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
                         if selected {
@@ -875,15 +957,15 @@ pub fn settings_window(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     ui.set_width(content_w);
                     // in alto: titolo, ricerca nelle impostazioni, chiudi
                     ui.horizontal(|ui| {
-                        let title = if b.overlays.settings_query.is_empty() { SECTIONS[b.overlays.settings_section].0 } else { "Risultati della ricerca" };
+                        let title = if b.overlays.settings_query.is_empty() { tr(SECTIONS[b.overlays.settings_section].0) } else { tr("Risultati della ricerca") };
                         ui.label(RichText::new(title).font(medium(22.0)).color(p.text));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icon_button(ui, p, ic::CLOSE, true, "Chiudi  Esc").clicked() {
+                            if icon_button(ui, p, ic::CLOSE, true, tr("Chiudi  Esc")).clicked() {
                                 close = true;
                             }
                             ui.add(
                                 egui::TextEdit::singleline(&mut b.overlays.settings_query)
-                                    .hint_text("Trova nelle impostazioni")
+                                    .hint_text(tr("Trova nelle impostazioni"))
                                     .desired_width(220.0),
                             );
                         });
@@ -893,18 +975,21 @@ pub fn settings_window(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                         ui.set_width(content_w - 12.0);
                         let query = b.overlays.settings_query.trim().to_lowercase();
                         if !query.is_empty() {
-                            let hits: Vec<&(&str, usize)> = INDEX.iter().filter(|(text, _)| text.to_lowercase().contains(&query)).collect();
+                            let hits: Vec<&(&str, usize)> = INDEX
+                                .iter()
+                                .filter(|(text, _)| text.to_lowercase().contains(&query) || tr(text).to_lowercase().contains(&query))
+                                .collect();
                             ui.add_space(16.0);
                             if hits.is_empty() {
-                                note(ui, p, "Nessun risultato nelle impostazioni");
+                                note(ui, p, tr("Nessun risultato nelle impostazioni"));
                             }
                             for (text, section) in hits {
                                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                                 if resp.hovered() {
                                     ui.painter().rect_filled(r, 8, p.hover);
                                 }
-                                ui.painter().text(pos2(r.left() + 12.0, r.top() + 14.0), Align2::LEFT_CENTER, *text, FontId::proportional(14.0), p.text);
-                                ui.painter().text(pos2(r.left() + 12.0, r.top() + 32.0), Align2::LEFT_CENTER, SECTIONS[*section].0, FontId::proportional(12.0), p.muted);
+                                ui.painter().text(pos2(r.left() + 12.0, r.top() + 14.0), Align2::LEFT_CENTER, tr(text), FontId::proportional(14.0), p.text);
+                                ui.painter().text(pos2(r.left() + 12.0, r.top() + 32.0), Align2::LEFT_CENTER, tr(SECTIONS[*section].0), FontId::proportional(12.0), p.muted);
                                 if resp.clicked() {
                                     b.overlays.settings_section = *section;
                                     b.overlays.settings_query.clear();
@@ -924,7 +1009,7 @@ pub fn settings_window(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                             _ => {
                                 about_section(b, ui, p);
                                 ui.add_space(16.0);
-                                if secondary_button(ui, p, "Rifai la configurazione iniziale").clicked() {
+                                if secondary_button(ui, p, tr("Rifai la configurazione iniziale")).clicked() {
                                     redo_onboarding = true;
                                 }
                             },
@@ -961,15 +1046,15 @@ fn exceptions_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings
     let screen = ui.ctx().content_rect();
     let mut close = false;
     let (title, description) = match kind {
-        ExceptionList::Shield => ("Eccezioni: protezione antitracciamento", "Su questi siti la protezione è disattivata. Si aggiungono dal pannello dello scudo nella barra degli indirizzi"),
-        ExceptionList::Popups => ("Siti autorizzati: pop-up", "Questi siti possono aprire finestre pop-up"),
-        ExceptionList::Https => ("Eccezioni: modalità solo HTTPS", "Questi siti vengono aperti in HTTP, senza cifratura"),
+        ExceptionList::Shield => (tr("Eccezioni: protezione antitracciamento"), tr("Su questi siti la protezione è disattivata. Si aggiungono dal pannello dello scudo nella barra degli indirizzi")),
+        ExceptionList::Popups => (tr("Siti autorizzati: pop-up"), tr("Questi siti possono aprire finestre pop-up")),
+        ExceptionList::Https => (tr("Eccezioni: modalità solo HTTPS"), tr("Questi siti vengono aperti in HTTP, senza cifratura")),
         ExceptionList::Permission(key) => (match key {
-            "location" => "Impostazioni: posizione",
-            "camera" => "Impostazioni: fotocamera",
-            "microphone" => "Impostazioni: microfono",
-            _ => "Impostazioni: notifiche",
-        }, "Siti per cui hai già deciso. Le altre richieste ti verranno chieste di volta in volta"),
+            "location" => tr("Impostazioni: posizione"),
+            "camera" => tr("Impostazioni: fotocamera"),
+            "microphone" => tr("Impostazioni: microfono"),
+            _ => tr("Impostazioni: notifiche"),
+        }, tr("Siti per cui hai già deciso. Le altre richieste ti verranno chieste di volta in volta")),
     };
 
     ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::new("dim-exc"))).rect_filled(screen, 0, Color32::from_black_alpha(90));
@@ -983,14 +1068,14 @@ fn exceptions_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings
 
             // elenco
             let entries: Vec<(String, String)> = match kind {
-                ExceptionList::Shield => s.shield_off_sites.iter().map(|h| (h.clone(), "Protezione disattivata".into())).collect(),
-                ExceptionList::Popups => s.popup_sites.iter().map(|h| (h.clone(), "Consenti".into())).collect(),
-                ExceptionList::Https => s.http_sites.iter().map(|h| (h.clone(), "Disattiva HTTPS".into())).collect(),
+                ExceptionList::Shield => s.shield_off_sites.iter().map(|h| (h.clone(), tr("Protezione disattivata").into())).collect(),
+                ExceptionList::Popups => s.popup_sites.iter().map(|h| (h.clone(), tr("Consenti").into())).collect(),
+                ExceptionList::Https => s.http_sites.iter().map(|h| (h.clone(), tr("Disattiva HTTPS").into())).collect(),
                 ExceptionList::Permission(key) => s
                     .site_permissions
                     .iter()
                     .filter(|(k, _)| k.ends_with(&format!(" {key}")))
-                    .map(|(k, v)| (k.trim_end_matches(&format!(" {key}")).to_owned(), if *v { "Consenti".into() } else { "Blocca".into() }))
+                    .map(|(k, v)| (k.trim_end_matches(&format!(" {key}")).to_owned(), if *v { tr("Consenti").into() } else { tr("Blocca").into() }))
                     .collect(),
             };
             let mut remove: Option<String> = None;
@@ -1000,16 +1085,16 @@ fn exceptions_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings
                 // intestazione della tabella
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Sito web").color(p.muted).size(12.0));
+                    ui.label(RichText::new(tr("Sito web")).color(p.muted).size(12.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(96.0);
-                        ui.label(RichText::new("Stato").color(p.muted).size(12.0));
+                        ui.label(RichText::new(tr("Stato")).color(p.muted).size(12.0));
                     });
                 });
                 egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                     if entries.is_empty() {
                         ui.add_space(16.0);
-                        ui.vertical_centered(|ui| ui.label(RichText::new("Nessun sito").color(p.muted).size(13.0)));
+                        ui.vertical_centered(|ui| ui.label(RichText::new(tr("Nessun sito")).color(p.muted).size(13.0)));
                     }
                     for (site, state) in &entries {
                         ui.horizontal(|ui| {
@@ -1017,7 +1102,7 @@ fn exceptions_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings
                             ui.add_space(8.0);
                             ui.label(RichText::new(site).color(p.text).size(13.0));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if small_button(ui, p, "Rimuovi", false).clicked() {
+                                if small_button(ui, p, tr("Rimuovi"), false).clicked() {
                                     remove = Some(site.clone());
                                 }
                                 ui.add_space(8.0);
@@ -1030,18 +1115,18 @@ fn exceptions_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette, s: &mut Settings
             if let ExceptionList::Permission(key) = kind {
                 ui.add_space(12.0);
                 let mut block = s.block_new_requests.contains(key);
-                if checkbox(ui, p, &mut block, "Blocca le nuove richieste senza chiedere") {
+                if checkbox(ui, p, &mut block, tr("Blocca le nuove richieste senza chiedere")) {
                     if block { s.block_new_requests.insert(key.to_owned()); } else { s.block_new_requests.remove(key); }
                 }
             }
             ui.add_space(16.0);
             let mut clear_all = false;
             ui.horizontal(|ui| {
-                if small_button(ui, p, "Rimuovi tutti i siti", false).clicked() {
+                if small_button(ui, p, tr("Rimuovi tutti i siti"), false).clicked() {
                     clear_all = true;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if small_button(ui, p, "Fatto", true).clicked() {
+                    if small_button(ui, p, tr("Fatto"), true).clicked() {
                         close = true;
                     }
                 });
@@ -1084,20 +1169,20 @@ pub fn clear_data_dialog(b: &mut Browser, ui: &mut Ui, p: &Palette) {
         ui.set_opacity(anim);
         Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.hairline)).corner_radius(14).inner_margin(Margin::same(24)).shadow(ui.visuals().window_shadow).show(ui, |ui| {
             ui.set_width(440.0);
-            ui.label(RichText::new("Elimina dati di navigazione").font(medium(17.0)).color(p.text));
+            ui.label(RichText::new(tr("Elimina dati di navigazione")).font(medium(17.0)).color(p.text));
             ui.add_space(4.0);
-            note(ui, p, "Verrai disconnesso dai siti. L'operazione non si può annullare");
+            note(ui, p, tr("Verrai disconnesso dai siti. L'operazione non si può annullare"));
             ui.add_space(12.0);
-            checkbox(ui, p, &mut cookies, "Cookie e dati dei siti web");
-            checkbox(ui, p, &mut cache, "File temporanei e pagine nella cache");
-            checkbox(ui, p, &mut history, "Cronologia di navigazione");
+            checkbox(ui, p, &mut cookies, tr("Cookie e dati dei siti web"));
+            checkbox(ui, p, &mut cache, tr("File temporanei e pagine nella cache"));
+            checkbox(ui, p, &mut history, tr("Cronologia di navigazione"));
             ui.add_space(20.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if small_button(ui, p, "Elimina", true).clicked() {
+                    if small_button(ui, p, tr("Elimina"), true).clicked() {
                         run = true;
                     }
-                    if small_button(ui, p, "Annulla", false).clicked() {
+                    if small_button(ui, p, tr("Annulla"), false).clicked() {
                         close = true;
                     }
                 });
@@ -1141,7 +1226,7 @@ pub fn onboarding(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             ui.set_width(width - 64.0);
             if step > 0 {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{} di {}", step, ONBOARDING_STEPS - 1)).font(mono(12.0)).color(p.muted));
+                    ui.label(RichText::new(trf("{} di {}", &[("", &step), ("", &(ONBOARDING_STEPS - 1))])).font(mono(12.0)).color(p.muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(120.0, 4.0), Sense::hover());
                         let seg = (r.width() - 12.0) / 4.0;
@@ -1164,26 +1249,34 @@ pub fn onboarding(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                         ui.add_space(20.0);
                         ui.label(RichText::new("Renvo").font(medium(28.0)).color(p.text));
                         ui.add_space(8.0);
-                        ui.label(RichText::new("Un browser leggero che blocca tracker, pubblicità e pop-up prima che si carichino").color(p.text2).size(15.0));
+                        ui.label(RichText::new(tr("Un browser leggero che blocca tracker, pubblicità e pop-up prima che si carichino")).color(p.text2).size(15.0));
                         ui.add_space(24.0);
-                        ui.label(RichText::new("Prima di iniziare puoi scegliere aspetto, motore di ricerca e livello di protezione. Si cambia tutto dopo, dalle impostazioni").color(p.muted).size(13.0));
-                        ui.add_space(32.0);
+                        ui.label(RichText::new(tr("Prima di iniziare puoi scegliere aspetto, motore di ricerca e livello di protezione. Si cambia tutto dopo, dalle impostazioni")).color(p.muted).size(13.0));
+                        ui.add_space(28.0);
+                        // Etichetta in entrambe le lingue: è la prima cosa da capire.
+                        ui.label(RichText::new("Lingua · Language").color(p.text2).size(13.0));
+                        ui.add_space(8.0);
+                        let w = 112.0 * crate::i18n::Lang::ALL.len() as f32 + 4.0;
+                        ui.allocate_ui_with_layout(vec2(w, 36.0), Layout::left_to_right(Align::Center), |ui| {
+                            language_choice(ui, p, &mut settings);
+                        });
+                        ui.add_space(24.0);
                     });
                 },
                 1 => {
-                    ui.label(RichText::new("Aspetto").font(medium(20.0)).color(p.text));
+                    ui.label(RichText::new(tr("Aspetto")).font(medium(20.0)).color(p.text));
                     ui.add_space(4.0);
-                    note(ui, p, "Sette temi, tutti neutri: il colore lo mette l'accento che scegli");
+                    note(ui, p, tr("Sette temi, tutti neutri: il colore lo mette l'accento che scegli"));
                     ui.add_space(12.0);
                     theme_cards(ui, p, &mut settings, system_dark);
                     ui.add_space(20.0);
-                    note(ui, p, "Colore d'accento");
+                    note(ui, p, tr("Colore d'accento"));
                     accent_picker(ui, p, &mut settings, system_dark);
                 },
                 2 => {
-                    ui.label(RichText::new("Motore di ricerca").font(medium(20.0)).color(p.text));
+                    ui.label(RichText::new(tr("Motore di ricerca")).font(medium(20.0)).color(p.text));
                     ui.add_space(4.0);
-                    note(ui, p, "Quello che usi dalla barra degli indirizzi e dalla pagina iniziale");
+                    note(ui, p, tr("Quello che usi dalla barra degli indirizzi e dalla pagina iniziale"));
                     ui.add_space(12.0);
                     for engine in SearchEngine::ALL {
                         if choice_row(ui, p, settings.search == engine, engine.label(), engine.note()).clicked() {
@@ -1193,70 +1286,70 @@ pub fn onboarding(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     }
                 },
                 3 => {
-                    ui.label(RichText::new("Protezione antitracciamento").font(medium(20.0)).color(p.text));
+                    ui.label(RichText::new(tr("Protezione antitracciamento")).font(medium(20.0)).color(p.text));
                     ui.add_space(4.0);
-                    note(ui, p, "Renvo blocca le richieste prima che partano, così le pagine pesano meno");
+                    note(ui, p, tr("Renvo blocca le richieste prima che partano, così le pagine pesano meno"));
                     ui.add_space(12.0);
                     egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                         for level in ProtectionLevel::ALL {
                             protection_card(ui, p, &mut settings, level);
                         }
                         ui.add_space(8.0);
-                        checkbox(ui, p, &mut settings.block_popups, "Blocca finestre pop-up");
-                        checkbox(ui, p, &mut settings.strip_tracking_params, "Rimuovi dai link i parametri di tracciamento");
+                        checkbox(ui, p, &mut settings.block_popups, tr("Blocca finestre pop-up"));
+                        checkbox(ui, p, &mut settings.strip_tracking_params, tr("Rimuovi dai link i parametri di tracciamento"));
                         let mut https = settings.https_mode == HttpsMode::TutteLeFinestre;
-                        if checkbox(ui, p, &mut https, "Modalità solo HTTPS in tutte le finestre") {
+                        if checkbox(ui, p, &mut https, tr("Modalità solo HTTPS in tutte le finestre")) {
                             settings.https_mode = if https { HttpsMode::TutteLeFinestre } else { HttpsMode::SoloAnonime };
                         }
-                        checkbox(ui, p, &mut settings.global_privacy_control, "Comunica ai siti web di non vendere né condividere i miei dati");
+                        checkbox(ui, p, &mut settings.global_privacy_control, tr("Comunica ai siti web di non vendere né condividere i miei dati"));
                     });
                 },
                 _ => {
-                    ui.label(RichText::new("Avvio e memoria").font(medium(20.0)).color(p.text));
+                    ui.label(RichText::new(tr("Avvio e memoria")).font(medium(20.0)).color(p.text));
                     ui.add_space(4.0);
-                    note(ui, p, "Meno schede attive, meno RAM occupata");
+                    note(ui, p, tr("Meno schede attive, meno RAM occupata"));
                     ui.add_space(12.0);
-                    checkbox(ui, p, &mut settings.restore_session, "Riapri finestre e schede precedenti");
+                    checkbox(ui, p, &mut settings.restore_session, tr("Riapri finestre e schede precedenti"));
                     ui.add_space(12.0);
-                    note(ui, p, "Sospendi le schede in background inattive da più di");
+                    note(ui, p, tr("Sospendi le schede in background inattive da più di"));
                     sleep_choice(ui, p, &mut settings);
                     ui.add_space(16.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Pagina iniziale").color(p.text2).size(13.0));
+                        ui.label(RichText::new(tr("Pagina iniziale")).color(p.text2).size(13.0));
                         ui.add_space(8.0);
                         combo(ui, "ob-home", &mut settings.home_mode, &[
-                            (HomeMode::Renvo, "Pagina iniziale di Renvo"),
-                            (HomeMode::Personalizzata, "Indirizzo personalizzato"),
-                            (HomeMode::Vuota, "Pagina vuota"),
+                            (HomeMode::Renvo, tr("Pagina iniziale di Renvo")),
+                            (HomeMode::Personalizzata, tr("Indirizzo personalizzato")),
+                            (HomeMode::Vuota, tr("Pagina vuota")),
                         ], 240.0);
                     });
                     if settings.home_mode == HomeMode::Personalizzata {
                         ui.add_space(8.0);
-                        ui.add(egui::TextEdit::singleline(&mut settings.home_page).hint_text("Incolla un indirizzo").desired_width(f32::INFINITY));
+                        ui.add(egui::TextEdit::singleline(&mut settings.home_page).hint_text(tr("Incolla un indirizzo")).desired_width(f32::INFINITY));
                     }
                 },
             }
             ui.add_space(24.0);
             ui.horizontal(|ui| {
                 if step == 0 {
-                    if secondary_button(ui, p, "Usa le scelte consigliate").clicked() {
+                    if secondary_button(ui, p, tr("Usa le scelte consigliate")).clicked() {
                         finish = true;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if primary_button(ui, p, "Personalizza").clicked() {
+                        if primary_button(ui, p, tr("Personalizza")).clicked() {
                             next = Some(1);
                         }
                     });
                 } else {
-                    if secondary_button(ui, p, "Indietro").clicked() {
+                    if secondary_button(ui, p, tr("Indietro")).clicked() {
                         next = Some(step - 1);
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if step + 1 >= ONBOARDING_STEPS {
-                            if primary_button(ui, p, "Inizia a navigare").clicked() {
+                            if primary_button(ui, p, tr("Inizia a navigare")).clicked() {
                                 finish = true;
                             }
-                        } else if primary_button(ui, p, "Avanti").clicked() {
+                        } else if primary_button(ui, p, tr("Avanti")).clicked() {
                             next = Some(step + 1);
                         }
                     });
@@ -1271,7 +1364,11 @@ pub fn onboarding(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     }
     if finish {
         let before = b.settings().clone();
-        b.shared.settings.borrow_mut().onboarded = true;
+        {
+            let mut s = b.shared.settings.borrow_mut();
+            s.onboarded = true;
+            s.language = Some(s.lang());
+        }
         b.apply_settings_change(&before);
         b.overlays.onboarding = None;
         b.focus_location = true;

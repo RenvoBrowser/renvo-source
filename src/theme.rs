@@ -3,6 +3,7 @@
 //! Superfici grafite neutre, un solo accento preso dal logo, Inter per l'interfaccia e
 //! JetBrains Mono per i contatori. Le icone sono il set lucide caricato come font.
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use egui::{Color32, FontData, FontDefinitions, FontFamily, FontId, RichText};
@@ -42,13 +43,13 @@ impl ThemeMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            ThemeMode::System => "Automatico",
-            ThemeMode::Dark => "Grafite",
-            ThemeMode::Light => "Carta",
-            ThemeMode::Ink => "Inchiostro",
-            ThemeMode::Black => "Nero",
-            ThemeMode::Slate => "Ardesia",
-            ThemeMode::Sand => "Sabbia",
+            ThemeMode::System => tr("Automatico"),
+            ThemeMode::Dark => tr("Grafite"),
+            ThemeMode::Light => tr("Carta"),
+            ThemeMode::Ink => tr("Inchiostro"),
+            ThemeMode::Black => tr("Nero"),
+            ThemeMode::Slate => tr("Ardesia"),
+            ThemeMode::Sand => tr("Sabbia"),
         }
     }
 
@@ -96,7 +97,7 @@ impl Accent {
         Accent::PRESETS
             .iter()
             .find(|(a, _)| *a == self)
-            .map(|(_, n)| (*n).to_owned())
+            .map(|(_, n)| crate::i18n::tr(n).to_owned())
             .unwrap_or_else(|| self.hex())
     }
 

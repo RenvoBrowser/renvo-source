@@ -67,6 +67,16 @@ Filename: "{app}\renvo.exe"; Description: "{cm:LaunchProgram,Renvo}"; Flags: now
 ; Aggiornamento con "Riavvia per aggiornare": Renvo passa /RELAUNCH e viene riaperto.
 Filename: "{app}\renvo.exe"; Flags: nowait runasoriginaluser; Check: WantRelaunch
 
+[CustomMessages]
+it.UpdTitle=Aggiornamento di Renvo
+it.UpdHeading=Aggiornamento a Renvo %1
+it.UpdHint=Non spegnere il PC. Renvo si riapre da solo alla fine
+it.UpdProgress=Aggiornamento in corso: %1%%
+en.UpdTitle=Updating Renvo
+en.UpdHeading=Updating to Renvo %1
+en.UpdHint=Don't turn off the PC. Renvo reopens on its own when done
+en.UpdProgress=Updating: %1%%
+
 [Code]
 function WantRelaunch: Boolean;
 var
@@ -76,4 +86,36 @@ begin
   for I := 1 to ParamCount do
     if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
       Result := True;
+end;
+
+// Aggiornamento lanciato da "Riavvia e aggiorna" (/SILENT /RELAUNCH): la finestra di
+// avanzamento dice che è un aggiornamento e mostra la percentuale, non solo la barra.
+procedure InitializeWizard;
+begin
+  if WantRelaunch then
+  begin
+    WizardForm.Caption := CustomMessage('UpdTitle');
+    WizardForm.PageNameLabel.Caption := FmtMessage(CustomMessage('UpdHeading'), ['{#AppVersion}']);
+    WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdHint');
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if WantRelaunch and (CurPageID = wpInstalling) then
+  begin
+    WizardForm.PageNameLabel.Caption := FmtMessage(CustomMessage('UpdHeading'), ['{#AppVersion}']);
+    WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdHint');
+  end;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Percent: Integer;
+begin
+  if WantRelaunch and (MaxProgress > 0) then
+  begin
+    Percent := Integer((Int64(CurProgress) * 100) div MaxProgress);
+    WizardForm.StatusLabel.Caption := FmtMessage(CustomMessage('UpdProgress'), [IntToStr(Percent)]);
+  end;
 end;

@@ -11,6 +11,7 @@ blocco di tracker, pubblicità e pop-up integrato e un'interfaccia che riprende 
 - Correzioni di compatibilità sopra Servo 0.9: icone SVG in linea (colore, `xmlns`, `xlink:href`), icone disegnate con `mask-image`, `document.fonts.ready`, `element.animate()`, `requestIdleCallback`
 - Accelerazione hardware attivabile o disattivabile (rendering software WARP)
 - Finestra anonima, temi e colore d'accento, suggerimenti nella barra degli indirizzi
+- Interfaccia in italiano e in inglese, scelta al primo avvio e modificabile in Impostazioni › Generale
 - Nessuna telemetria
 - Aggiornamenti automatici dalle release di questo repository (si possono spegnere)
 
@@ -49,7 +50,15 @@ cargo build --release          # target\release\renvo.exe
 Variabili utili per le prove: `RENVO_HOME=<cartella>` usa un profilo separato;
 `RENVO_PROBE=<lista.txt>` e `RENVO_PROBE_OUT=<cartella>` aprono i siti della lista uno a uno e
 scrivono un rapporto con tempi, errori della console e screenshot; `RENVO_NO_UPDATE=1` spegne
-gli aggiornamenti.
+gli aggiornamenti; `RENVO_UPDATE_MANIFEST=<url>` prova l'aggiornamento con un manifesto locale.
+
+## Tradurre Renvo
+
+Le frasi dell'interfaccia sono scritte in italiano nel codice, dentro `tr("…")` e `trf("…")`.
+Ogni lingua è un file in `locales/` che associa la frase italiana alla traduzione: per aggiungerne
+una si copia `locales/en.json`, si traducono i valori e si aggiunge la lingua a `Lang` in
+`src/i18n.rs`. `cargo test` segnala le frasi del codice ancora senza traduzione e i segnaposto
+(`{}`, `{host}`) che non corrispondono.
 
 ## Note legali
 

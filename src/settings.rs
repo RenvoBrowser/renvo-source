@@ -1,6 +1,7 @@
 //! Impostazioni persistenti di Renvo, salvate come JSON nella cartella dei dati.
 //! L'organizzazione segue quella delle impostazioni di Firefox.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -39,11 +40,11 @@ impl SearchEngine {
 
     pub fn note(self) -> &'static str {
         match self {
-            SearchEngine::DuckDuckGo => "Nessun profilo, nessuna cronologia delle ricerche",
-            SearchEngine::Startpage => "Risultati di Google senza tracciamento",
-            SearchEngine::Brave => "Indice indipendente",
-            SearchEngine::Ecosia => "I ricavi finanziano la piantumazione di alberi",
-            SearchEngine::Google => "Risultati completi, con profilazione",
+            SearchEngine::DuckDuckGo => tr("Nessun profilo, nessuna cronologia delle ricerche"),
+            SearchEngine::Startpage => tr("Risultati di Google senza tracciamento"),
+            SearchEngine::Brave => tr("Indice indipendente"),
+            SearchEngine::Ecosia => tr("I ricavi finanziano la piantumazione di alberi"),
+            SearchEngine::Google => tr("Risultati completi, con profilazione"),
         }
     }
 
@@ -133,17 +134,17 @@ impl ProtectionLevel {
 
     pub fn label(self) -> &'static str {
         match self {
-            ProtectionLevel::Normale => "Normale",
-            ProtectionLevel::Restrittiva => "Restrittiva",
-            ProtectionLevel::Personalizzata => "Personalizzata",
+            ProtectionLevel::Normale => tr("Normale"),
+            ProtectionLevel::Restrittiva => tr("Restrittiva"),
+            ProtectionLevel::Personalizzata => tr("Personalizzata"),
         }
     }
 
     pub fn note(self) -> &'static str {
         match self {
-            ProtectionLevel::Normale => "Equilibrio fra protezione e prestazioni. Le pagine si caricano normalmente",
-            ProtectionLevel::Restrittiva => "Protezione più efficace, ma alcuni siti o contenuti potrebbero non funzionare",
-            ProtectionLevel::Personalizzata => "Scegli quali elementi traccianti e script bloccare",
+            ProtectionLevel::Normale => tr("Equilibrio fra protezione e prestazioni. Le pagine si caricano normalmente"),
+            ProtectionLevel::Restrittiva => tr("Protezione più efficace, ma alcuni siti o contenuti potrebbero non funzionare"),
+            ProtectionLevel::Personalizzata => tr("Scegli quali elementi traccianti e script bloccare"),
         }
     }
 }
@@ -207,6 +208,8 @@ pub const PERMISSIONS: [(&str, &str); 4] = [
 pub struct Settings {
     /// False finché l'utente non completa la configurazione iniziale.
     pub onboarded: bool,
+    /// Lingua dell'interfaccia; `None` finché l'utente non sceglie: vale quella di Windows.
+    pub language: Option<crate::i18n::Lang>,
 
     // Generale
     pub restore_session: bool,
@@ -297,6 +300,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             onboarded: false,
+            language: None,
             restore_session: false,
             theme: ThemeMode::Dark,
             accent: Accent::SKY,
@@ -529,5 +533,12 @@ pub fn is_local_host(host: &str) -> bool {
         Ok(std::net::IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
         Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
         Err(_) => !host.contains('.'),
+    }
+}
+
+impl Settings {
+    /// Lingua in uso: quella scelta, altrimenti quella di Windows.
+    pub fn lang(&self) -> crate::i18n::Lang {
+        self.language.unwrap_or_else(crate::i18n::Lang::from_system)
     }
 }

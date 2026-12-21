@@ -76,6 +76,74 @@ fn updates_dir() -> PathBuf {
         .join("updates")
 }
 
+/// Stato degli aggiornamenti, letto da "Informazioni su Renvo". Data dell'ultimo controllo e
+/// ultima versione vista restano salvate fra un avvio e l'altro.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Status {
+    /// Ultimo controllo riuscito, in secondi Unix.
+    pub last_check: Option<i64>,
+    /// Ultima versione pubblicata su GitHub, all'ultimo controllo.
+    pub latest: Option<String>,
+    #[serde(skip)]
+    pub phase: Phase,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Phase {
+    #[default]
+    Idle,
+    Checking,
+    Downloading { done: u64, total: Option<u64> },
+    Failed(String),
+}
+
+static STATUS: std::sync::LazyLock<std::sync::Mutex<Status>> = std::sync::LazyLock::new(|| {
+    let saved = std::fs::read_to_string(updates_dir().join("state.json")).ok();
+    std::sync::Mutex::new(saved.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+});
+
+/// Sveglia del thread di controllo: "Controlla aggiornamenti" non aspetta i 30 minuti.
+static WAKE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+
+pub fn status() -> Status {
+    STATUS.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+fn set_phase(phase: Phase) {
+    if let Ok(mut s) = STATUS.lock() {
+        s.phase = phase;
+    }
+}
+
+fn record_check(latest: &str) {
+    if let Ok(mut s) = STATUS.lock() {
+        s.last_check = Some(chrono::Local::now().timestamp());
+        s.latest = Some(latest.to_owned());
+        let _ = std::fs::create_dir_all(updates_dir());
+        if let Ok(text) = serde_json::to_string(&*s) {
+            let _ = std::fs::write(updates_dir().join("state.json"), text);
+        }
+    }
+}
+
+/// Chiede un controllo subito. Senza effetto se gli aggiornamenti sono disattivati.
+pub fn check_now() {
+    if let Ok(mut flag) = WAKE.0.lock() {
+        *flag = true;
+        WAKE.1.notify_all();
+    }
+}
+
+fn wait_next_check() {
+    let Ok(guard) = WAKE.0.lock() else {
+        std::thread::sleep(CHECK_EVERY);
+        return;
+    };
+    if let Ok((mut flag, _)) = WAKE.1.wait_timeout_while(guard, CHECK_EVERY, |woken| !*woken) {
+        *flag = false;
+    }
+}
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(600)))
@@ -114,12 +182,28 @@ fn download(agent: &ureq::Agent, m: &Manifest) -> Result<PathBuf, String> {
         return Ok(target);
     }
     let part = dir.join(format!("RenvoSetup-{}.part", m.version));
-    let resp = agent.get(&m.setup).call().map_err(|e| e.to_string())?;
-    let mut reader = resp.into_body().into_reader();
-    let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-    std::io::copy(&mut reader, &mut out).map_err(|e| e.to_string())?;
-    out.flush().map_err(|e| e.to_string())?;
-    drop(out);
+    // Una connessione che cade a metà non deve far aspettare il controllo successivo:
+    // si riprova subito, fino a tre volte.
+    let mut last_err = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_secs(5));
+        }
+        match fetch_to(agent, &m.setup, &part) {
+            Ok(()) => {
+                last_err.clear();
+                break;
+            },
+            Err(e) => {
+                log::warn!("download dell'aggiornamento, tentativo {}: {e}", attempt + 1);
+                let _ = std::fs::remove_file(&part);
+                last_err = e;
+            },
+        }
+    }
+    if !last_err.is_empty() {
+        return Err(last_err);
+    }
     if sha256_file(&part).as_deref() != Some(expected.as_str()) {
         let _ = std::fs::remove_file(&part);
         return Err("impronta SHA-256 diversa: download scartato".into());
@@ -129,12 +213,35 @@ fn download(agent: &ureq::Agent, m: &Manifest) -> Result<PathBuf, String> {
     // Via gli installer delle versioni precedenti.
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
-            if e.path() != target && e.path().extension().is_none_or(|x| x != "log") {
+            if e.path() != target && e.path().extension().is_none_or(|x| x != "log" && x != "json") {
                 let _ = std::fs::remove_file(e.path());
             }
         }
     }
     Ok(target)
+}
+
+fn fetch_to(agent: &ureq::Agent, url: &str, part: &Path) -> Result<(), String> {
+    let resp = agent.get(url).call().map_err(|e| e.to_string())?;
+    let total = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let mut reader = resp.into_body().into_with_config().limit(u64::MAX).reader();
+    let mut out = std::fs::File::create(part).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1 << 16];
+    let mut done = 0u64;
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        done += n as u64;
+        set_phase(Phase::Downloading { done, total });
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    if let Some(total) = total.filter(|t| done < *t) {
+        return Err(format!("download interrotto: {done} byte su {total}"));
+    }
+    Ok(())
 }
 
 /// Controllo periodico in un thread: `on_ready` viene chiamato una volta per versione.
@@ -145,30 +252,48 @@ pub fn spawn(on_ready: impl Fn(Ready) + Send + 'static) {
     std::thread::Builder::new()
         .name("renvo-update".into())
         .spawn(move || {
-            std::thread::sleep(FIRST_CHECK_AFTER);
+            // Primo controllo poco dopo l'avvio, o subito se lo chiede l'utente.
+            if let Ok(guard) = WAKE.0.lock() {
+                if let Ok((mut flag, _)) = WAKE.1.wait_timeout_while(guard, FIRST_CHECK_AFTER, |woken| !*woken) {
+                    *flag = false;
+                }
+            }
             let agent = agent();
             let mut announced = String::new();
             loop {
+                set_phase(Phase::Checking);
                 match fetch_manifest(&agent) {
-                    Ok(m) if is_newer(&m.version, CURRENT) && m.version != announced => {
-                        match download(&agent, &m) {
-                            Ok(setup) => {
-                                announced = m.version.clone();
-                                on_ready(Ready { version: m.version, setup });
-                            },
-                            Err(e) => log::warn!("aggiornamento {}: {e}", m.version),
+                    Ok(m) => {
+                        record_check(&m.version);
+                        if !is_newer(&m.version, CURRENT) || m.version == announced {
+                            set_phase(Phase::Idle);
+                        } else {
+                            set_phase(Phase::Downloading { done: 0, total: None });
+                            match download(&agent, &m) {
+                                Ok(setup) => {
+                                    set_phase(Phase::Idle);
+                                    announced = m.version.clone();
+                                    on_ready(Ready { version: m.version, setup });
+                                },
+                                Err(e) => {
+                                    log::warn!("aggiornamento {}: {e}", m.version);
+                                    set_phase(Phase::Failed(e));
+                                },
+                            }
                         }
                     },
-                    Ok(_) => {},
-                    Err(e) => log::info!("controllo aggiornamenti: {e}"),
+                    Err(e) => {
+                        log::info!("controllo aggiornamenti: {e}");
+                        set_phase(Phase::Failed(e));
+                    },
                 }
-                std::thread::sleep(CHECK_EVERY);
+                wait_next_check();
             }
         })
         .ok();
 }
 
-/// Avvia l'installer in silenzio. Con `relaunch` l'installer riapre Renvo alla fine.
+/// Avvia l'installer. Con `relaunch` mostra l'avanzamento e riapre Renvo alla fine.
 /// L'installer aspetta da solo che Renvo si chiuda (CloseApplications di Inno Setup).
 pub fn apply(ready: &Ready, relaunch: bool) {
     // Una sola volta per processo, qualunque strada porti qui.
@@ -177,7 +302,12 @@ pub fn apply(ready: &Ready, relaunch: bool) {
         return;
     }
     let mut cmd = std::process::Command::new(&ready.setup);
-    cmd.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/NOCANCEL"]);
+    // Con "Riavvia e aggiorna" l'installer mostra la sua finestra di avanzamento con la
+    // percentuale, così si vede che Renvo non si è chiuso e basta. L'aggiornamento automatico
+    // alla chiusura resta invisibile: chi chiude il browser non si aspetta finestre.
+    cmd.arg(if relaunch { "/SILENT" } else { "/VERYSILENT" });
+    cmd.args(["/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/NOCANCEL"]);
+    cmd.arg(format!("/LANG={}", crate::i18n::current().inno()));
     // Registro dell'installazione accanto all'installer: se qualcosa va storto si legge lì.
     cmd.arg(format!("/LOG={}", ready.setup.with_extension("log").display()));
     if relaunch {

@@ -4,6 +4,7 @@
 //! dello scudo nella barra degli indirizzi e la classifica dei domini bloccati nel pannello.
 
 
+use crate::i18n::{tr, trf};
 use egui::{
     Align, Align2, Color32, FontId, Frame, Id, Layout, Margin, Pos2, Rect, Response, RichText,
     Sense, Stroke, StrokeKind, Ui, pos2, vec2,
@@ -219,6 +220,7 @@ pub fn draw(b: &mut Browser, ui: &mut Ui) {
     b.modal = b.overlays.onboarding.is_some() ||
         b.overlays.settings ||
         b.overlays.clear_dialog ||
+        b.overlays.update_confirm ||
         has_dialog(b);
 
     // Le dissolvenze dei pannelli si aggiornano a ogni fotogramma, anche a pannello chiuso,
@@ -230,6 +232,7 @@ pub fn draw(b: &mut Browser, ui: &mut Ui) {
     let site_anim = fade(&ctx, "anim-site-info", b.overlays.site_info, 0.18);
     fade(&ctx, "anim-settings", b.overlays.settings, 0.2);
     fade(&ctx, "anim-clear", b.overlays.clear_dialog, 0.2);
+    fade(&ctx, "anim-update-confirm", b.overlays.update_confirm, 0.2);
     fade(&ctx, "anim-onboarding", b.overlays.onboarding.is_some(), 0.24);
 
     if b.clear_egui_focus {
@@ -287,6 +290,9 @@ pub fn draw(b: &mut Browser, ui: &mut Ui) {
     }
     if b.overlays.clear_dialog {
         crate::prefs::clear_data_dialog(b, ui, &p);
+    }
+    if b.overlays.update_confirm {
+        update_confirm(b, ui, &p);
     }
     if b.overlays.onboarding.is_some() {
         crate::prefs::onboarding(b, ui, &p);
@@ -361,10 +367,10 @@ fn window_controls(b: &mut Browser, ui: &mut Ui, p: &Palette, strip: Rect) -> f3
             }
         }
         let hint = match kind {
-            0 => "Riduci a icona",
-            1 if maximized => "Ripristina",
-            1 => "Ingrandisci",
-            _ => "Chiudi",
+            0 => tr("Riduci a icona"),
+            1 if maximized => tr("Ripristina"),
+            1 => tr("Ingrandisci"),
+            _ => tr("Chiudi"),
         };
         resp.on_hover_text(hint);
     }
@@ -446,7 +452,11 @@ fn tab_strip(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             let rect = rects[i];
             let active = i == b.active;
             let response = ui.interact(rect, Id::new(("tab", tab.uid)), Sense::click_and_drag());
-            let hovered = response.hovered();
+            // Il mouse sopra la scheda, X compresa. `response.hovered()` qui non va: quando il
+            // mouse è sulla X, la X copre la scheda, la scheda risulta "non sotto il mouse", la X
+            // sparisce al fotogramma dopo e ricompare a quello dopo ancora; il clic finiva alla
+            // scheda, che veniva selezionata invece che chiusa.
+            let hovered = ui.rect_contains_pointer(rect) && ctx.dragged_id().is_none_or(|id| id == response.id);
             let born = since(&ctx, tab.born, 0.2);
             let ht = fade(&ctx, ("tab-hover", tab.uid), hovered && !active, 0.12);
             if ht > 0.0 {
@@ -550,13 +560,13 @@ fn tab_strip(b: &mut Browser, ui: &mut Ui, p: &Palette) {
         let after = rects.last().map(|r| r.right()).unwrap_or(left) + 4.0;
         let plus = Rect::from_min_size(pos2(after.min(right_limit + 4.0), strip.center().y - 16.0), vec2(32.0, 32.0));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(plus));
-        if icon_button(&mut child, p, ic::PLUS, true, "Nuova scheda  Ctrl T").clicked() {
+        if icon_button(&mut child, p, ic::PLUS, true, tr("Nuova scheda  Ctrl T")).clicked() {
             select = None;
             b.new_tab(None);
         }
         if private {
             let x = strip.right() - controls_w - 12.0;
-            ui.painter().text(pos2(x, strip.center().y), Align2::RIGHT_CENTER, "Anonima", FontId::proportional(13.0), p.text2);
+            ui.painter().text(pos2(x, strip.center().y), Align2::RIGHT_CENTER, tr("Anonima"), FontId::proportional(13.0), p.text2);
             ui.painter().text(pos2(x - 64.0, strip.center().y), Align2::CENTER_CENTER, ic::PRIVATE, FontId::new(16.0, theme::icons()), p.text2);
         }
 
@@ -593,21 +603,21 @@ fn toolbar(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             let webview = b.active_webview();
             let can_back = webview.as_ref().is_some_and(|w| w.can_go_back());
             let can_fwd = webview.as_ref().is_some_and(|w| w.can_go_forward());
-            if icon_button(ui, p, ic::BACK, can_back, "Indietro  Alt ←").clicked() &&
+            if icon_button(ui, p, ic::BACK, can_back, tr("Indietro  Alt ←")).clicked() &&
                 let Some(w) = &webview
             {
                 w.go_back(1);
             }
-            if icon_button(ui, p, ic::FORWARD, can_fwd, "Avanti  Alt →").clicked() &&
+            if icon_button(ui, p, ic::FORWARD, can_fwd, tr("Avanti  Alt →")).clicked() &&
                 let Some(w) = &webview
             {
                 w.go_forward(1);
             }
             let has_page = !b.active_tab().is_new_tab_page();
-            if icon_button(ui, p, ic::RELOAD, has_page, "Ricarica  Ctrl R").clicked() {
+            if icon_button(ui, p, ic::RELOAD, has_page, tr("Ricarica  Ctrl R")).clicked() {
                 b.reload_active();
             }
-            if show_home && icon_button(ui, p, ic::HOME, true, "Pagina iniziale  Alt Home").clicked() {
+            if show_home && icon_button(ui, p, ic::HOME, true, tr("Pagina iniziale  Alt Home")).clicked() {
                 b.go_home();
             }
             ui.add_space(4.0);
@@ -616,7 +626,7 @@ fn toolbar(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             let field_w = ui.available_width() - menu_w;
             address_field(b, ui, p, field_w);
 
-            let menu = icon_button(ui, p, ic::MENU, true, "Menu");
+            let menu = icon_button(ui, p, ic::MENU, true, tr("Menu"));
             if menu.clicked() {
                 b.overlays.menu = !b.overlays.menu;
                 b.overlays.shield = false;
@@ -659,10 +669,10 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
     // icona di sinistra: lucchetto, lucchetto aperto o lente
     let url = b.active_tab().current_url();
     let (glyph, color, hint) = match url.as_ref().map(|u| u.scheme()) {
-        _ if focused => (ic::SEARCH, p.muted, "Cerca o scrivi un indirizzo"),
-        Some("https") => (ic::LOCK, p.muted, "Connessione cifrata"),
-        Some("http") => (ic::LOCK_OPEN, p.negative, "Connessione non cifrata"),
-        _ => (ic::SEARCH, p.muted, "Cerca o scrivi un indirizzo"),
+        _ if focused => (ic::SEARCH, p.muted, tr("Cerca o scrivi un indirizzo")),
+        Some("https") => (ic::LOCK, p.muted, tr("Connessione cifrata")),
+        Some("http") => (ic::LOCK_OPEN, p.negative, tr("Connessione non cifrata")),
+        _ => (ic::SEARCH, p.muted, tr("Cerca o scrivi un indirizzo")),
     };
     let left = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(26.0, 26.0));
     let web_page = url.as_ref().is_some_and(|u| matches!(u.scheme(), "http" | "https"));
@@ -679,7 +689,7 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
         b.overlays.menu = false;
     }
     ctx.data_mut(|d| d.insert_temp(Id::new("lock-anchor"), left));
-    lock.on_hover_text(if web_page { format!("{hint}: informazioni sul sito") } else { hint.to_owned() });
+    lock.on_hover_text(if web_page { trf("{hint}: informazioni sul sito", &[("hint", &hint)]) } else { hint.to_owned() });
 
     // Scudo con contatore: il segno distintivo di Renvo. Il numero sale contando.
     let host = url.as_ref().and_then(|u| u.host_str()).unwrap_or_default().to_owned();
@@ -711,9 +721,9 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
             b.overlays.site_info = false;
         }
         let tip = if shield_on {
-            format!("Protezione attiva: {blocked} richieste bloccate su questa pagina")
+            trf("Protezione attiva: {blocked} richieste bloccate su questa pagina", &[("blocked", &blocked)])
         } else {
-            "Protezione spenta su questo sito".to_owned()
+            tr("Protezione spenta su questo sito").to_owned()
         };
         ctx.data_mut(|d| d.insert_temp(Id::new("shield-anchor"), chip));
         resp.on_hover_text(tip);
@@ -736,7 +746,7 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
             if resp.clicked() {
                 w.set_page_zoom(default_zoom);
             }
-            resp.on_hover_text("Ripristina lo zoom predefinito  Ctrl 0");
+            resp.on_hover_text(tr("Ripristina lo zoom predefinito  Ctrl 0"));
         }
     }
 
@@ -757,7 +767,7 @@ fn address_field(b: &mut Browser, ui: &mut Ui, p: &Palette, width: f32) {
     let text_rect = Rect::from_min_max(pos2(rect.left() + 34.0, rect.top()), pos2(rect.right() - right_w - 8.0, rect.bottom()));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect).layout(Layout::left_to_right(Align::Center)));
     let trim = b.settings().trim_urls && !focused && !b.location_dirty;
-    let hint = format!("Cerca con {} o scrivi un indirizzo", b.settings().search.label());
+    let hint = trf("Cerca con {} o scrivi un indirizzo", &[("", &b.settings().search.label())]);
     let mut shown = if trim { trimmed(&b.location) } else { String::new() };
     let buffer = if trim { &mut shown } else { &mut b.location };
     let edit = egui::TextEdit::singleline(buffer)
@@ -972,10 +982,10 @@ fn suggestions(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                         ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top() + 10.0), vec2(2.0, 16.0)), 1, p.accent);
                     }
                     let (glyph, main, note) = match row {
-                        Row::Search(q) => (ic::SEARCH, q.clone(), format!("Cerca con {engine}")),
+                        Row::Search(q) => (ic::SEARCH, q.clone(), trf("Cerca con {engine}", &[("engine", &engine)])),
                         Row::Suggest(q) => (ic::SEARCH, q.clone(), String::new()),
-                        Row::Go(u) => (ic::ARROW_UP_RIGHT, u.clone(), "Vai all'indirizzo".to_owned()),
-                        Row::Tab(_, title, url) => (ic::TAB, title.clone(), format!("Passa alla scheda  ·  {}", crate::suggest::strip_scheme(url).trim_end_matches('/'))),
+                        Row::Go(u) => (ic::ARROW_UP_RIGHT, u.clone(), tr("Vai all'indirizzo").to_owned()),
+                        Row::Tab(_, title, url) => (ic::TAB, title.clone(), trf("Passa alla scheda  ·  {}", &[("", &crate::suggest::strip_scheme(url).trim_end_matches('/'))])),
                         Row::Visit(title, url) => {
                             let bare = crate::suggest::strip_scheme(url).trim_end_matches('/').to_owned();
                             (ic::HISTORY, if title.is_empty() { bare.clone() } else { title.clone() }, bare)
@@ -1009,27 +1019,27 @@ fn permission_bar(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     let Some(index) = b.permissions.iter().position(|(id, _)| *id == active) else { return };
     let host = b.active_tab().current_url().map(|u| crate::privacy::display_domain(&u)).unwrap_or_default();
     let what = match b.permissions[index].1.feature() {
-        PermissionFeature::Notifications | PermissionFeature::Push => "inviarti notifiche",
-        PermissionFeature::Camera => "usare la fotocamera",
-        PermissionFeature::Microphone => "usare il microfono",
-        PermissionFeature::Geolocation => "conoscere la tua posizione",
-        PermissionFeature::Bluetooth => "usare il Bluetooth",
-        PermissionFeature::Midi => "usare dispositivi MIDI",
-        PermissionFeature::PersistentStorage => "conservare dati in modo permanente",
-        PermissionFeature::ScreenWakeLock(_) => "tenere acceso lo schermo",
-        _ => "accedere a una funzione del dispositivo",
+        PermissionFeature::Notifications | PermissionFeature::Push => tr("inviarti notifiche"),
+        PermissionFeature::Camera => tr("usare la fotocamera"),
+        PermissionFeature::Microphone => tr("usare il microfono"),
+        PermissionFeature::Geolocation => tr("conoscere la tua posizione"),
+        PermissionFeature::Bluetooth => tr("usare il Bluetooth"),
+        PermissionFeature::Midi => tr("usare dispositivi MIDI"),
+        PermissionFeature::PersistentStorage => tr("conservare dati in modo permanente"),
+        PermissionFeature::ScreenWakeLock(_) => tr("tenere acceso lo schermo"),
+        _ => tr("accedere a una funzione del dispositivo"),
     };
     let mut decision = None;
     let frame = Frame::NONE.fill(p.card).inner_margin(Margin::symmetric(16, 8));
     let r = egui::Panel::top("permission").exact_size(44.0).frame(frame).show_separator_line(false).show_inside(ui, |ui| {
         ui.horizontal_centered(|ui| {
             ui.label(icon(ic::ALERT, p.text2));
-            ui.label(RichText::new(format!("{host} vuole {what}")).color(p.text).size(14.0));
+            ui.label(RichText::new(trf("{host} vuole {what}", &[("host", &host), ("what", &what)])).color(p.text).size(14.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if small_button(ui, p, "Consenti", true).clicked() {
+                if small_button(ui, p, tr("Consenti"), true).clicked() {
                     decision = Some(true);
                 }
-                if small_button(ui, p, "Blocca", false).clicked() {
+                if small_button(ui, p, tr("Blocca"), false).clicked() {
                     decision = Some(false);
                 }
             });
@@ -1049,6 +1059,28 @@ const MESI: [&str; 12] = [
     "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
     "novembre", "dicembre",
 ];
+
+const DAYS_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS_EN: [&str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+    "December",
+];
+
+/// Data e ora brevi nella lingua dell'interfaccia: "Oggi, 13:28" o "21 dicembre 2026, 13:28".
+pub(crate) fn fmt_date_time(unix: i64) -> String {
+    use chrono::{Datelike, TimeZone, Timelike};
+    let Some(t) = chrono::Local.timestamp_opt(unix, 0).single() else { return String::new() };
+    let now = chrono::Local::now();
+    let time = format!("{:02}:{:02}", t.hour(), t.minute());
+    if t.date_naive() == now.date_naive() {
+        return trf("Oggi, {}", &[("", &time)]);
+    }
+    let mo = t.month0() as usize;
+    match crate::i18n::current() {
+        crate::i18n::Lang::It => format!("{} {} {}, {time}", t.day(), MESI[mo], t.year()),
+        crate::i18n::Lang::En => format!("{} {}, {}, {time}", MONTHS_EN[mo], t.day(), t.year()),
+    }
+}
 
 /// Siti più visitati, uno per dominio, dalla cronologia locale.
 fn top_sites(b: &Browser, max: usize) -> Vec<(String, String)> {
@@ -1093,12 +1125,12 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
         let now = chrono::Local::now();
         use chrono::{Datelike, Timelike};
         let time = format!("{:02}:{:02}", now.hour(), now.minute());
-        let date = format!(
-            "{} {} {}",
-            GIORNI[now.weekday().num_days_from_monday() as usize],
-            now.day(),
-            MESI[now.month0() as usize]
-        );
+        let wd = now.weekday().num_days_from_monday() as usize;
+        let mo = now.month0() as usize;
+        let date = match crate::i18n::current() {
+            crate::i18n::Lang::It => format!("{} {} {}", GIORNI[wd], now.day(), MESI[mo]),
+            crate::i18n::Lang::En => format!("{}, {} {}", DAYS_EN[wd], MONTHS_EN[mo], now.day()),
+        };
         let origin = pos2(rect.left() + 32.0, rect.top() + 28.0 + rise * 0.5);
         let painter = ui.painter().clone().with_layer_id(ui.layer_id());
         let alpha = enter;
@@ -1144,7 +1176,7 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
             .frame(Frame::NONE)
             .font(FontId::proportional(16.0))
             .text_color(p.text)
-            .hint_text(RichText::new(format!("Cerca con {} o scrivi un indirizzo", engine.label())).color(p.muted))
+            .hint_text(RichText::new(trf("Cerca con {} o scrivi un indirizzo", &[("", &engine.label())])).color(p.muted))
             .desired_width(inner.width())
             .vertical_align(Align::Center),
     );
@@ -1178,7 +1210,7 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
         ui.horizontal(|ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.x = 6.0;
-            let hints: [(&str, &str); 3] = [("Ctrl L", "indirizzo"), ("Ctrl T", "nuova scheda"), ("Ctrl Maiusc P", "finestra anonima")];
+            let hints: [(&str, &str); 3] = [("Ctrl L", tr("indirizzo")), ("Ctrl T", tr("nuova scheda")), (tr("Ctrl Maiusc P"), tr("finestra anonima"))];
             let total: f32 = 316.0;
             ui.add_space(((width - total) / 2.0).max(0.0));
             for (keys, label) in hints {
@@ -1252,7 +1284,7 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
                         .desired_rows(3)
                         .desired_width(width - 24.0)
                         .text_color(p.text)
-                        .hint_text(RichText::new("Scrivi una nota").color(p.muted)),
+                        .hint_text(RichText::new(tr("Scrivi una nota")).color(p.muted)),
                 )
             })
             .inner;
@@ -1273,9 +1305,9 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
         };
         let (row, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
         let cols = [
-            (fmt_count(totals.0), "richieste di tracker e pubblicità bloccate", true),
-            (fmt_count(totals.1), "pop-up fermati", false),
-            (fmt_count(totals.2 + totals.3), "link ripuliti o portati su HTTPS", false),
+            (fmt_count(totals.0), tr("richieste di tracker e pubblicità bloccate"), true),
+            (fmt_count(totals.1), tr("pop-up fermati"), false),
+            (fmt_count(totals.2 + totals.3), tr("link ripuliti o portati su HTTPS"), false),
         ];
         let col_w = width / 3.0;
         for (i, (value, label, lead)) in cols.iter().enumerate() {
@@ -1292,7 +1324,7 @@ fn new_tab_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect) {
     }
     if b.shared.private {
         ui.add_space(40.0);
-        ui.label(RichText::new("Finestra anonima: cookie e dati dei siti spariscono quando la chiudi").color(p.text2).size(13.0));
+        ui.label(RichText::new(tr("Finestra anonima: cookie e dati dei siti spariscono quando la chiudi")).color(p.text2).size(13.0));
     }
 }
 
@@ -1300,11 +1332,11 @@ fn crash_page(b: &mut Browser, ui: &mut Ui, p: &Palette, rect: Rect, reason: &st
     ui.painter().rect_filled(rect, 0, p.bg);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(48.0)).layout(Layout::top_down(Align::Center)));
     child.add_space(rect.height() * 0.25);
-    child.label(RichText::new("Questa pagina si è interrotta").font(medium(20.0)).color(p.text));
+    child.label(RichText::new(tr("Questa pagina si è interrotta")).font(medium(20.0)).color(p.text));
     child.add_space(8.0);
     child.label(RichText::new(reason).color(p.muted).size(12.0));
     child.add_space(24.0);
-    if primary_button(&mut child, p, "Ricarica").clicked() {
+    if primary_button(&mut child, p, tr("Ricarica")).clicked() {
         b.tabs[b.active].crashed = None;
         b.reload_active();
     }
@@ -1325,12 +1357,12 @@ fn update_notice(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(icon(ic::RELOAD, p.text2));
-                    ui.label(RichText::new(format!("Renvo {} è pronto", ready.version)).color(p.text).size(13.0));
+                    ui.label(RichText::new(trf("Renvo {} è pronto", &[("", &ready.version)])).color(p.text).size(13.0));
                     ui.add_space(8.0);
-                    if small_button(ui, p, "Riavvia per aggiornare", true).clicked() {
+                    if small_button(ui, p, tr("Riavvia per aggiornare"), true).clicked() {
                         restart = true;
                     }
-                    if icon_button(ui, p, ic::CLOSE, true, "Più tardi: si installa alla chiusura").clicked() {
+                    if icon_button(ui, p, ic::CLOSE, true, tr("Più tardi: si installa alla chiusura")).clicked() {
                         close = true;
                     }
                 });
@@ -1338,10 +1370,74 @@ fn update_notice(b: &mut Browser, ui: &mut Ui, p: &Palette) {
     });
     b.blocking_rects.push(area.response.rect);
     if restart {
-        b.update_relaunch = true;
-        b.quit = true;
+        b.overlays.update_confirm = true;
     } else if close {
         b.update_notice_closed = true;
+    }
+}
+
+/// Conferma di "Riavvia per aggiornare": dice cosa succede alle schede e cosa si perde prima
+/// che Renvo si chiuda. Dopo la conferma l'installer mostra la sua finestra di avanzamento.
+fn update_confirm(b: &mut Browser, ui: &mut Ui, p: &Palette) {
+    let Some(ready) = b.update_ready.clone() else {
+        b.overlays.update_confirm = false;
+        return;
+    };
+    let screen = ui.ctx().content_rect();
+    let anim = fade(ui.ctx(), "anim-update-confirm", true, 0.2);
+    ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, Id::new("dim-update"))).rect_filled(screen, 0, Color32::from_black_alpha((140.0 * anim) as u8));
+    let restore = b.settings().restore_session;
+    let risks = [
+        if restore {
+            tr("Finestre e schede si riaprono dove le hai lasciate, ma le pagine si ricaricano")
+        } else {
+            tr("Le schede aperte non si riaprono: «Riapri finestre e schede precedenti» è spento")
+        },
+        tr("Il testo scritto nei moduli e non ancora inviato va perso"),
+        tr("Audio, video e caricamenti in corso si interrompono"),
+        // Le finestre anonime sono processi a parte, ma l'installer chiude anche quelle.
+        tr("Se hai finestre anonime aperte, si chiudono e i loro dati vengono cancellati"),
+        tr("Non spegnere il PC finché l'installazione non finisce: di solito meno di un minuto"),
+    ];
+
+    let mut cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let mut go = false;
+    egui::Area::new(Id::new("update-confirm")).order(egui::Order::Foreground).fixed_pos(screen.center() + vec2(0.0, (1.0 - anim) * 12.0)).pivot(Align2::CENTER_CENTER).show(ui.ctx(), |ui| {
+        ui.set_opacity(anim);
+        Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.hairline)).corner_radius(14).inner_margin(Margin::same(24)).shadow(ui.visuals().window_shadow).show(ui, |ui| {
+            ui.set_width(460.0);
+            ui.label(RichText::new(trf("Riavviare Renvo per installare la versione {}?", &[("", &ready.version)])).font(medium(17.0)).color(p.text));
+            ui.add_space(4.0);
+            ui.label(RichText::new(trf("Renvo si chiude, l'installer aggiorna i file e poi lo riapre. Ora usi la {}", &[("", &crate::update::CURRENT)])).color(p.muted).size(13.0));
+            ui.add_space(16.0);
+            for risk in &risks {
+                ui.horizontal_top(|ui| {
+                    ui.add_space(4.0);
+                    let (dot, _) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::hover());
+                    ui.painter().circle_filled(pos2(dot.left() + 2.0, dot.center().y), 2.0, p.muted);
+                    ui.add(egui::Label::new(RichText::new(*risk).color(p.text2).size(13.0)).wrap());
+                });
+                ui.add_space(4.0);
+            }
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if small_button(ui, p, tr("Riavvia e aggiorna"), true).clicked() {
+                        go = true;
+                    }
+                    if small_button(ui, p, tr("Annulla"), false).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        });
+    });
+    if go {
+        b.overlays.update_confirm = false;
+        b.update_relaunch = true;
+        b.quit = true;
+    } else if cancel {
+        b.overlays.update_confirm = false;
     }
 }
 
@@ -1361,13 +1457,13 @@ fn popup_notice(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(icon(ic::BAN, p.text2));
-                    let text = if count == 1 { "Pop-up bloccato".to_owned() } else { format!("{count} pop-up bloccati") };
+                    let text = if count == 1 { tr("Pop-up bloccato").to_owned() } else { trf("{count} pop-up bloccati", &[("count", &count)]) };
                     ui.label(RichText::new(text).color(p.text).size(13.0));
                     ui.add_space(8.0);
-                    if small_button(ui, p, "Consenti su questo sito", false).clicked() {
+                    if small_button(ui, p, tr("Consenti su questo sito"), false).clicked() {
                         allow = true;
                     }
-                    if icon_button(ui, p, ic::CLOSE, true, "Chiudi").clicked() {
+                    if icon_button(ui, p, ic::CLOSE, true, tr("Chiudi")).clicked() {
                         close = true;
                     }
                 });
@@ -1411,7 +1507,7 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(crate::privacy::display_domain(url.as_ref().unwrap_or(&url::Url::parse("about:blank").unwrap()))).font(medium(15.0)).color(p.text));
                         let on = settings.shield_on_for(&host);
-                        ui.label(RichText::new(if on { "Le protezioni sono attive per questo sito" } else { "Le protezioni sono disattivate per questo sito" }).color(p.muted).size(12.0));
+                        ui.label(RichText::new(if on { tr("Le protezioni sono attive per questo sito") } else { tr("Le protezioni sono disattivate per questo sito") }).color(p.muted).size(12.0));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let mut on = !settings.shield_off_sites.contains(&host);
@@ -1431,8 +1527,8 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.add_space(6.0);
-                        ui.label(RichText::new("richieste bloccate").color(p.text2).size(13.0));
-                        ui.label(RichText::new("su questa pagina").color(p.muted).size(12.0));
+                        ui.label(RichText::new(tr("richieste bloccate")).color(p.text2).size(13.0));
+                        ui.label(RichText::new(tr("su questa pagina")).color(p.muted).size(12.0));
                     });
                 });
                 ui.add_space(12.0);
@@ -1440,7 +1536,7 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 // classifica dei domini con barre sottili
                 let ranked = stats.ranked();
                 if ranked.is_empty() {
-                    let text = if !b.engine_ready && settings.shield { "Caricamento delle liste di filtri" } else { "Nessun tracker trovato finora" };
+                    let text = if !b.engine_ready && settings.shield { tr("Caricamento delle liste di filtri") } else { tr("Nessun tracker trovato finora") };
                     ui.label(RichText::new(text).color(p.muted).size(12.0));
                 } else {
                     let max = ranked[0].1.max(1) as f32;
@@ -1454,7 +1550,7 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                         ui.painter().rect_filled(fill, 2, if i == 0 { p.accent } else { p.muted.gamma_multiply(0.7) });
                     }
                     if ranked.len() > 6 {
-                        ui.label(RichText::new(format!("e altri {} domini", ranked.len() - 6)).color(p.muted).size(12.0));
+                        ui.label(RichText::new(trf("e altri {} domini", &[("", &(ranked.len() - 6))])).color(p.muted).size(12.0));
                     }
                 }
                 ui.add_space(12.0);
@@ -1472,18 +1568,18 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     });
                 };
                 if stats.scripts_blocked > 0 {
-                    line(ui, "Script bloccati (JavaScript spento)", stats.scripts_blocked.to_string());
+                    line(ui, tr("Script bloccati (JavaScript spento)"), stats.scripts_blocked.to_string());
                 }
-                line(ui, "Pop-up bloccati", stats.popups_blocked.to_string());
-                line(ui, "Parametri di tracciamento rimossi", stats.params_removed.to_string());
-                line(ui, "Connessione", if url.as_ref().is_some_and(|u| u.scheme() == "https") {
-                    if stats.upgraded_to_https { "portata su HTTPS".into() } else { "HTTPS".into() }
-                } else { "HTTP, non cifrata".into() });
+                line(ui, tr("Pop-up bloccati"), stats.popups_blocked.to_string());
+                line(ui, tr("Parametri di tracciamento rimossi"), stats.params_removed.to_string());
+                line(ui, tr("Connessione"), if url.as_ref().is_some_and(|u| u.scheme() == "https") {
+                    if stats.upgraded_to_https { tr("portata su HTTPS").into() } else { "HTTPS".into() }
+                } else { tr("HTTP, non cifrata").into() });
                 ui.add_space(8.0);
 
                 ui.horizontal(|ui| {
                     ui.set_min_height(28.0);
-                    ui.label(RichText::new("Consenti pop-up su questo sito").color(p.text2).size(13.0));
+                    ui.label(RichText::new(tr("Consenti pop-up su questo sito")).color(p.text2).size(13.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let mut allowed = settings.popup_sites.contains(&host);
                         if toggle(ui, p, &mut allowed).changed() {
@@ -1494,9 +1590,9 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 if stats.upgraded_to_https {
                     ui.horizontal(|ui| {
                         ui.set_min_height(28.0);
-                        ui.label(RichText::new("Il sito non funziona in HTTPS?").color(p.text2).size(13.0));
+                        ui.label(RichText::new(tr("Il sito non funziona in HTTPS?")).color(p.text2).size(13.0));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if small_button(ui, p, "Apri in HTTP", false).clicked() {
+                            if small_button(ui, p, tr("Apri in HTTP"), false).clicked() {
                                 settings.http_sites.insert(host.clone());
                                 if let Some(mut u) = url.clone() {
                                     let _ = u.set_scheme("http");
@@ -1512,9 +1608,9 @@ fn shield_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 ui.horizontal(|ui| {
                     ui.set_min_height(28.0);
                     let total = b.shared.shield.borrow().totals.blocked;
-                    ui.label(RichText::new(format!("{} bloccate in totale", fmt_count(total))).font(mono(11.0)).color(p.muted));
+                    ui.label(RichText::new(trf("{} bloccate in totale", &[("", &fmt_count(total))])).font(mono(11.0)).color(p.muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if small_button(ui, p, "Impostazioni protezione", false).clicked() {
+                        if small_button(ui, p, tr("Impostazioni protezione"), false).clicked() {
                             open_settings = true;
                         }
                     });
@@ -1574,12 +1670,12 @@ fn site_info_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     let (g, c) = if secure { (ic::LOCK, p.text2) } else { (ic::LOCK_OPEN, p.negative) };
                     ui.label(icon(g, c));
                     ui.vertical(|ui| {
-                        let title = if secure { "Connessione sicura" } else { "Connessione non sicura" };
+                        let title = if secure { tr("Connessione sicura") } else { tr("Connessione non sicura") };
                         ui.label(RichText::new(title).color(p.text).size(13.0));
                         let note = match (secure, upgraded) {
-                            (true, true) => "Renvo ha portato il sito su HTTPS: i dati sono cifrati",
-                            (true, false) => "I dati scambiati con il sito sono cifrati (HTTPS)",
-                            _ => "Il sito non usa HTTPS: non inserire password o dati di pagamento",
+                            (true, true) => tr("Renvo ha portato il sito su HTTPS: i dati sono cifrati"),
+                            (true, false) => tr("I dati scambiati con il sito sono cifrati (HTTPS)"),
+                            _ => tr("Il sito non usa HTTPS: non inserire password o dati di pagamento"),
                         };
                         ui.label(RichText::new(note).color(p.muted).size(12.0));
                     });
@@ -1619,6 +1715,7 @@ fn site_info_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 }
                 // permessi già decisi per questo sito
                 for (key, label) in crate::settings::PERMISSIONS {
+                    let label = tr(label);
                     let k = format!("{host} {key}");
                     if let Some(allowed) = settings.site_permissions.get(&k).copied() {
                         let mut on = allowed;
@@ -1631,7 +1728,7 @@ fn site_info_panel(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                 ui.separator();
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if small_button(ui, p, "Elimina cookie e dati del sito", false).clicked() {
+                    if small_button(ui, p, tr("Elimina cookie e dati del sito"), false).clicked() {
                         cleared = true;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1693,15 +1790,15 @@ fn main_menu(b: &mut Browser, ui: &mut Ui, p: &Palette) {
             .show(ui, |ui| {
                 ui.set_width(352.0);
                 ui.spacing_mut().item_spacing.y = 2.0;
-                if menu_row(ui, p, ic::PLUS, "Nuova scheda", Some("Ctrl T")).clicked() {
+                if menu_row(ui, p, ic::PLUS, tr("Nuova scheda"), Some("Ctrl T")).clicked() {
                     b.new_tab(None);
                     close = true;
                 }
-                if menu_row(ui, p, ic::WINDOW, "Nuova finestra", Some("Ctrl N")).clicked() {
+                if menu_row(ui, p, ic::WINDOW, tr("Nuova finestra"), Some("Ctrl N")).clicked() {
                     b.open_new_window();
                     close = true;
                 }
-                if menu_row(ui, p, ic::PRIVATE, "Nuova finestra anonima", Some("Ctrl Maiusc P")).clicked() {
+                if menu_row(ui, p, ic::PRIVATE, tr("Nuova finestra anonima"), Some(tr("Ctrl Maiusc P"))).clicked() {
                     b.open_private_window();
                     close = true;
                 }
@@ -1713,47 +1810,47 @@ fn main_menu(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                         ui.add_space(10.0);
                         ui.label(RichText::new("Zoom").color(p.text).size(14.0));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icon_button(ui, p, ic::PLUS, true, "Ingrandisci  Ctrl +").clicked() {
+                            if icon_button(ui, p, ic::PLUS, true, tr("Ingrandisci  Ctrl +")).clicked() {
                                 w.set_page_zoom((w.page_zoom() + 0.1).min(3.0));
                             }
                             // come in Firefox, il valore riporta al 100%
                             let label = ui.add(egui::Label::new(RichText::new(format!("{zoom}%")).font(mono(12.0)).color(p.text2)).sense(Sense::click()));
-                            if label.on_hover_text("Ripristina  Ctrl 0").clicked() {
+                            if label.on_hover_text(tr("Ripristina  Ctrl 0")).clicked() {
                                 w.set_page_zoom(1.0);
                             }
-                            if icon_button(ui, p, '\u{e11c}', true, "Riduci  Ctrl -").clicked() {
+                            if icon_button(ui, p, '\u{e11c}', true, tr("Riduci  Ctrl -")).clicked() {
                                 w.set_page_zoom((w.page_zoom() - 0.1).max(0.3));
                             }
                         });
                     });
                     sep(ui);
                 }
-                if menu_row(ui, p, ic::HOME, "Pagina iniziale", Some("Alt Home")).clicked() {
+                if menu_row(ui, p, ic::HOME, tr("Pagina iniziale"), Some("Alt Home")).clicked() {
                     b.go_home();
                     close = true;
                 }
-                if menu_row(ui, p, ic::SHIELD, "Protezioni", None).clicked() {
+                if menu_row(ui, p, ic::SHIELD, tr("Protezioni"), None).clicked() {
                     b.overlays.settings = true;
                     b.overlays.settings_section = crate::prefs::SECTION_PRIVACY;
                     close = true;
                 }
-                if menu_row(ui, p, ic::TRASH, "Elimina dati…", Some("Ctrl Maiusc Canc")).clicked() {
+                if menu_row(ui, p, ic::TRASH, tr("Elimina dati…"), Some(tr("Ctrl Maiusc Canc"))).clicked() {
                     b.overlays.clear_dialog = true;
                     close = true;
                 }
                 sep(ui);
-                if menu_row(ui, p, ic::SETTINGS, "Impostazioni", None).clicked() {
+                if menu_row(ui, p, ic::SETTINGS, tr("Impostazioni"), None).clicked() {
                     b.overlays.settings = true;
                     b.overlays.settings_section = 0;
                     close = true;
                 }
-                if menu_row(ui, p, ic::GLOBE, "Informazioni su Renvo", None).clicked() {
+                if menu_row(ui, p, ic::GLOBE, tr("Informazioni su Renvo"), None).clicked() {
                     b.overlays.settings = true;
                     b.overlays.settings_section = crate::prefs::SECTION_ABOUT;
                     close = true;
                 }
                 sep(ui);
-                if menu_row(ui, p, ic::CLOSE, "Esci", Some("Ctrl Maiusc Q")).clicked() {
+                if menu_row(ui, p, ic::CLOSE, tr("Esci"), Some(tr("Ctrl Maiusc Q"))).clicked() {
                     b.quit = true;
                     close = true;
                 }
@@ -1896,7 +1993,7 @@ fn page_controls(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                     Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.hairline)).corner_radius(14).inner_margin(Margin::same(20)).shadow(ui.visuals().window_shadow).show(ui, |ui| {
                         ui.set_width(420.0);
                         // L'intestazione dice chiaramente che il messaggio viene dalla pagina.
-                        ui.label(RichText::new(format!("{host} dice")).color(p.muted).size(12.0));
+                        ui.label(RichText::new(trf("{host} dice", &[("host", &host)])).color(p.muted).size(12.0));
                         ui.add_space(8.0);
                         egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                             ui.label(RichText::new(&message).color(p.text).size(14.0));
@@ -1910,7 +2007,7 @@ fn page_controls(b: &mut Browser, ui: &mut Ui, p: &Palette) {
                             if small_button(ui, p, "OK", true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                                 actions.push(ControlAction::Confirm(index));
                             }
-                            if !is_alert && (small_button(ui, p, "Annulla", false).clicked() || escape) {
+                            if !is_alert && (small_button(ui, p, tr("Annulla"), false).clicked() || escape) {
                                 actions.push(ControlAction::Dismiss(index));
                             }
                         });
@@ -1981,17 +2078,17 @@ fn page_controls(b: &mut Browser, ui: &mut Ui, p: &Palette) {
 
 fn italian_menu_label(action: ContextMenuAction, fallback: &str) -> String {
     match action {
-        ContextMenuAction::GoBack => "Indietro",
-        ContextMenuAction::GoForward => "Avanti",
-        ContextMenuAction::Reload => "Ricarica",
-        ContextMenuAction::CopyLink => "Copia indirizzo del link",
-        ContextMenuAction::OpenLinkInNewWebView => "Apri link in una nuova scheda",
-        ContextMenuAction::CopyImageLink => "Copia indirizzo dell'immagine",
-        ContextMenuAction::OpenImageInNewView => "Apri immagine in una nuova scheda",
-        ContextMenuAction::Cut => "Taglia",
-        ContextMenuAction::Copy => "Copia",
-        ContextMenuAction::Paste => "Incolla",
-        ContextMenuAction::SelectAll => "Seleziona tutto",
+        ContextMenuAction::GoBack => tr("Indietro"),
+        ContextMenuAction::GoForward => tr("Avanti"),
+        ContextMenuAction::Reload => tr("Ricarica"),
+        ContextMenuAction::CopyLink => tr("Copia indirizzo del link"),
+        ContextMenuAction::OpenLinkInNewWebView => tr("Apri link in una nuova scheda"),
+        ContextMenuAction::CopyImageLink => tr("Copia indirizzo dell'immagine"),
+        ContextMenuAction::OpenImageInNewView => tr("Apri immagine in una nuova scheda"),
+        ContextMenuAction::Cut => tr("Taglia"),
+        ContextMenuAction::Copy => tr("Copia"),
+        ContextMenuAction::Paste => tr("Incolla"),
+        ContextMenuAction::SelectAll => tr("Seleziona tutto"),
         #[allow(unreachable_patterns)]
         _ => return fallback.to_owned(),
     }

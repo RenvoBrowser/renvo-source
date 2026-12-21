@@ -502,8 +502,12 @@ pub fn session_seed() -> u32 {
 /// hardware generici e minime variazioni nelle letture di canvas, diverse per sito e sessione,
 /// così due siti non possono confrontare la stessa impronta. Non cambia nulla di visibile.
 pub fn farble_script(seed: u32) -> String {
+    // Le lingue dichiarate sono quelle scelte nell'interfaccia, come in un browser normale.
+    let code = crate::i18n::current().code();
+    let short = code.split('-').next().unwrap_or(code);
+    let langs = format!("['{code}','{short}']");
     format!(
-        "(function(){{try{{var s={seed};var h=location.hostname;for(var i=0;i<h.length;i++){{s=(s*31+h.charCodeAt(i))>>>0}}function r(){{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s}}function def(o,k,v){{try{{Object.defineProperty(o,k,{{get:function(){{return v}},configurable:true}})}}catch(e){{}}}}def(Navigator.prototype,'hardwareConcurrency',4);def(Navigator.prototype,'deviceMemory',8);def(Navigator.prototype,'plugins',[]);def(Navigator.prototype,'languages',['it-IT','it']);var P=CanvasRenderingContext2D&&CanvasRenderingContext2D.prototype;if(P&&P.getImageData){{var g=P.getImageData;P.getImageData=function(){{var d=g.apply(this,arguments);for(var i=0;i<d.data.length;i+=4096){{d.data[i]=d.data[i]^(r()&1)}}return d}}}}var C=HTMLCanvasElement.prototype;if(C.toDataURL){{var t=C.toDataURL;C.toDataURL=function(){{try{{var c=this.getContext('2d');if(c&&this.width&&this.height){{var x=r()%this.width,y=r()%this.height;var p=g.call(c,x,y,1,1);p.data[0]=p.data[0]^1;c.putImageData(p,x,y)}}}}catch(e){{}}return t.apply(this,arguments)}}}}}}catch(e){{}}}})();"
+        "(function(){{try{{var s={seed};var h=location.hostname;for(var i=0;i<h.length;i++){{s=(s*31+h.charCodeAt(i))>>>0}}function r(){{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s}}function def(o,k,v){{try{{Object.defineProperty(o,k,{{get:function(){{return v}},configurable:true}})}}catch(e){{}}}}def(Navigator.prototype,'hardwareConcurrency',4);def(Navigator.prototype,'deviceMemory',8);def(Navigator.prototype,'plugins',[]);def(Navigator.prototype,'languages',{langs});var P=CanvasRenderingContext2D&&CanvasRenderingContext2D.prototype;if(P&&P.getImageData){{var g=P.getImageData;P.getImageData=function(){{var d=g.apply(this,arguments);for(var i=0;i<d.data.length;i+=4096){{d.data[i]=d.data[i]^(r()&1)}}return d}}}}var C=HTMLCanvasElement.prototype;if(C.toDataURL){{var t=C.toDataURL;C.toDataURL=function(){{try{{var c=this.getContext('2d');if(c&&this.width&&this.height){{var x=r()%this.width,y=r()%this.height;var p=g.call(c,x,y,1,1);p.data[0]=p.data[0]^1;c.putImageData(p,x,y)}}}}catch(e){{}}return t.apply(this,arguments)}}}}}}catch(e){{}}}})();"
     )
 }
 

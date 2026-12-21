@@ -5,6 +5,7 @@
 
 mod app;
 mod delegate;
+mod i18n;
 mod icons;
 mod keyutils;
 mod prefs;
