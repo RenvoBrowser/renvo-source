@@ -748,6 +748,9 @@ struct Running {
     edge_cursor: bool,
     /// Prova dei siti: dove salvare l'immagine della finestra al prossimo disegno.
     capture: Option<std::path::PathBuf>,
+    /// `shutdown` già eseguito: dopo `event_loop.exit()` winit può passare ancora da
+    /// `about_to_wait`, e un secondo giro lanciava un secondo installer.
+    shut_down: bool,
 }
 
 pub struct App {
@@ -1021,6 +1024,7 @@ impl App {
             edge_cursor: false,
             last_maintenance: Instant::now(),
             capture: None,
+            shut_down: false,
         });
     }
 }
@@ -1504,10 +1508,13 @@ impl Running {
     }
 
     fn shutdown(&mut self) {
-        if let Some(ready) = self.browser.update_ready.clone() &&
-            (self.browser.update_relaunch || self.browser.settings().auto_update)
-        {
-            crate::update::apply(&ready, self.browser.update_relaunch);
+        if std::mem::replace(&mut self.shut_down, true) {
+            return;
+        }
+        if self.browser.update_relaunch || self.browser.settings().auto_update {
+            if let Some(ready) = self.browser.update_ready.take() {
+                crate::update::apply(&ready, self.browser.update_relaunch);
+            }
         }
         if self.browser.settings().clear_on_exit {
             self.browser.clear_browsing_data();

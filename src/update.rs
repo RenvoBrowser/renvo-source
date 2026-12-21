@@ -19,6 +19,10 @@ const FIRST_CHECK_AFTER: Duration = Duration::from_secs(8);
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 fn manifest_url() -> String {
+    // Solo per le prove dell'aggiornamento: un manifesto diverso da quello su GitHub.
+    if let Ok(url) = std::env::var("RENVO_UPDATE_MANIFEST") {
+        return url;
+    }
     format!("https://github.com/{REPO}/releases/latest/download/latest.json")
 }
 
@@ -61,6 +65,11 @@ pub fn enabled() -> bool {
 }
 
 fn updates_dir() -> PathBuf {
+    // Un profilo separato (RENVO_HOME) ha anche i suoi aggiornamenti: una copia di prova
+    // non deve toccare l'installer già scaricato dal Renvo installato.
+    if let Ok(home) = std::env::var("RENVO_HOME") {
+        return PathBuf::from(home).join("updates");
+    }
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("Renvo")
@@ -120,7 +129,7 @@ fn download(agent: &ureq::Agent, m: &Manifest) -> Result<PathBuf, String> {
     // Via gli installer delle versioni precedenti.
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
-            if e.path() != target {
+            if e.path() != target && e.path().extension().is_none_or(|x| x != "log") {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -162,8 +171,15 @@ pub fn spawn(on_ready: impl Fn(Ready) + Send + 'static) {
 /// Avvia l'installer in silenzio. Con `relaunch` l'installer riapre Renvo alla fine.
 /// L'installer aspetta da solo che Renvo si chiuda (CloseApplications di Inno Setup).
 pub fn apply(ready: &Ready, relaunch: bool) {
+    // Una sola volta per processo, qualunque strada porti qui.
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let mut cmd = std::process::Command::new(&ready.setup);
     cmd.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/NOCANCEL"]);
+    // Registro dell'installazione accanto all'installer: se qualcosa va storto si legge lì.
+    cmd.arg(format!("/LOG={}", ready.setup.with_extension("log").display()));
     if relaunch {
         cmd.arg("/RELAUNCH");
     }

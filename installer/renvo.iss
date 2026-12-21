@@ -35,6 +35,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 ; Se Renvo è aperto, l'installer lo chiude (serve agli aggiornamenti silenziosi).
 CloseApplications=force
+; Un solo installer di Renvo alla volta: un secondo, lanciato per errore, esce subito invece
+; di sovrascrivere i file del primo e chiudere il Renvo appena riaperto.
+SetupMutex=RenvoSetupMutex
 RestartApplications=no
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Installer di Renvo
