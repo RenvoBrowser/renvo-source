@@ -17,6 +17,9 @@ Element.prototype.animate=function(kf,opt){
  a.cancel=function(){if(a.playState==='idle')return;a.playState='idle';emit('cancel')};
  a.addEventListener=function(t,f){(ls[t]=ls[t]||[]).push(f)};a.removeEventListener=function(t,f){ls[t]=(ls[t]||[]).filter(function(x){return x!==f})};
  setTimeout(finish,dur);return a};
+// Costruttori usati da YouTube e da alcune librerie ("Animation is not defined").
+if(typeof window.KeyframeEffect!=='function')window.KeyframeEffect=function(t,kf,o){this.target=t;this._kf=kf;this._o=o;this.getKeyframes=function(){return Array.isArray(kf)?kf:[]};this.getTiming=function(){return typeof o==='object'&&o?o:{duration:+o||0}};this.updateTiming=function(){};this.setKeyframes=function(k){kf=k;this._kf=k}};
+if(typeof window.Animation!=='function')window.Animation=function(effect){if(effect&&effect.target)return effect.target.animate(effect._kf||{},effect._o);var p=Promise.resolve();return {effect:effect||null,playState:'idle',finished:p,ready:p,play:function(){},pause:function(){},cancel:function(){},finish:function(){},reverse:function(){},addEventListener:function(){},removeEventListener:function(){}}};
 if(!Element.prototype.getAnimations)Element.prototype.getAnimations=function(){return []};
 if(!document.getAnimations)document.getAnimations=function(){return []};
 }catch(e){}})();

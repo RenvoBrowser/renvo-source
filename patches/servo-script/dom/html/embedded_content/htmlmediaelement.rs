@@ -19,6 +19,8 @@ use http::StatusCode;
 use http::header::HeaderMap;
 use js::context::{JSContext, NoGC};
 use js::realm::CurrentRealm;
+use js::rust::CustomAutoRooterGuard;
+use js::typedarray::ArrayBuffer;
 use layout_api::MediaFrame;
 use net_traits::fetch::fetch_controller::FetchController;
 use net_traits::request::{Destination, RequestId};
@@ -40,6 +42,7 @@ use servo_url::ServoUrl;
 use stylo_atoms::Atom;
 use uuid::Uuid;
 
+use super::fmp4mux;
 use crate::dom::audio::audiotrack::AudioTrack;
 use crate::dom::audio::audiotracklist::AudioTrackList;
 use crate::dom::bindings::cell::AtomicSafeBorrowMut;
@@ -261,6 +264,10 @@ pub(crate) struct HTMLMediaElement {
     blob_url: DomRefCell<Option<ServoUrl>>,
     /// <https://html.spec.whatwg.org/multipage/#dom-media-played>
     played: DomRefCell<TimeRangesContainer>,
+    /// Renvo: Media Source Extensions in corso (vedi fmp4mux.rs e assets/js/mse.js in Renvo).
+    #[ignore_malloc_size_of = "Renvo MSE"]
+    #[no_trace]
+    mse: RefCell<Option<MseState>>,
     // https://html.spec.whatwg.org/multipage/#dom-media-audiotracks
     audio_tracks_list: MutNullableDom<AudioTrackList>,
     // https://html.spec.whatwg.org/multipage/#dom-media-videotracks
@@ -446,6 +453,7 @@ impl HTMLMediaElement {
             resource_url: DomRefCell::new(None),
             blob_url: DomRefCell::new(None),
             played: DomRefCell::new(TimeRangesContainer::default()),
+            mse: RefCell::new(None),
             audio_tracks_list: Default::default(),
             video_tracks_list: Default::default(),
             text_tracks_list: Default::default(),
@@ -1814,6 +1822,8 @@ impl HTMLMediaElement {
 
     /// <https://html.spec.whatwg.org/multipage/#media-element-load-algorithm>
     fn media_element_load_algorithm(&self, cx: &mut JSContext) {
+        // Renvo: un nuovo src o load() stacca la MediaSource.
+        *self.mse.borrow_mut() = None;
         // Reset the flag that signals whether loadeddata was ever fired for
         // this invokation of the load algorithm.
         self.fired_loadeddata_event.set(false);
@@ -2181,13 +2191,28 @@ impl HTMLMediaElement {
         // Step 11. Set the current playback position to the new playback position.
         self.current_playback_position.set(time);
 
-        if let Some(ref player) = *self.player.borrow() &&
+        self.current_seek_position.set(time);
+
+        if self.mse.borrow().is_some() {
+            // Renvo: il flusso MSE non si può riavvolgere; si ricrea il lettore dal frammento
+            // che contiene il punto richiesto.
+            // Se il punto non è ancora caricato, come nei browser: si torna a HAVE_METADATA e
+            // si avvisa la pagina (waiting), così il suo lettore scarica da lì.
+            let loaded = self
+                .mse
+                .borrow()
+                .as_ref()
+                .is_some_and(|mse| mse.buffered().iter().any(|&(a, b)| a <= time + 0.1 && time < b));
+            if !loaded && self.ready_state.get() > ReadyState::HaveMetadata {
+                self.ready_state.set(ReadyState::HaveMetadata);
+                self.queue_media_element_task_to_fire_event(atom!("waiting"));
+            }
+            self.mse_restart(time, true);
+        } else if let Some(ref player) = *self.player.borrow() &&
             let Err(error) = player.lock().unwrap().seek(time)
         {
             error!("Could not seek player: {error:?}");
         }
-
-        self.current_seek_position.set(time);
 
         // Step 12. Wait until the user agent has established whether or not the media data for the
         // new playback position is available, and, if it is, until it has decoded enough data to
@@ -2357,6 +2382,169 @@ impl HTMLMediaElement {
             .setup(player_id, task_source, weak_video_renderer);
 
         Ok(())
+    }
+
+    /// Renvo MSE: lettore nuovo, che riceve il flusso fMP4 unito senza poterlo riavvolgere.
+    fn mse_new_player(&self) {
+        if let Some(player) = self.player.borrow_mut().take() {
+            let _ = player.lock().unwrap().stop();
+        }
+        self.video_renderer.lock().unwrap().reset();
+        *self.event_handler.borrow_mut() = None;
+        let Ok(url) = ServoUrl::parse("renvo-mse:stream") else {
+            return;
+        };
+        if self.create_media_player(&Resource::Url(url)).is_err() {
+            return;
+        }
+        if let Some(ref player) = *self.player.borrow() {
+            let player = player.lock().unwrap();
+            let _ = player.set_seekable(false);
+            let _ = player.set_input_size(0);
+            let _ = player.set_volume(self.volume.get());
+            if !self.paused.get() {
+                let _ = player.play();
+            }
+        }
+    }
+
+    /// Quando ogni traccia ha la sua intestazione, si manda quella unita e i frammenti già
+    /// arrivati dal punto di partenza in poi.
+    fn mse_start_if_ready(&self) {
+        let mut guard = self.mse.borrow_mut();
+        let Some(mse) = guard.as_mut() else {
+            return;
+        };
+        if mse.started || mse.tracks.is_empty() || !mse.tracks.iter().all(|t| t.has_init()) {
+            return;
+        }
+        let tracks: Vec<&fmp4mux::Track> = mse.tracks.iter().collect();
+        let Some(init) = fmp4mux::combined_init(&tracks) else {
+            return;
+        };
+        let pending = tracks
+            .iter()
+            .enumerate()
+            .map(|(index, t)| fmp4mux::track_fragments_from(t, index as u32 + 1, mse.from).into())
+            .collect();
+        mse.queue.clear();
+        mse.queue.push_back(init);
+        mse.pending = pending;
+        mse.pushed_end = vec![f64::NEG_INFINITY; tracks.len()];
+        mse.started = true;
+    }
+
+    /// Passa al lettore i pezzi in coda finché li accetta; il resto aspetta NeedData.
+    fn mse_pump(&self) {
+        let Some(player) = self.player.borrow().clone() else {
+            return;
+        };
+        let mut guard = self.mse.borrow_mut();
+        let Some(mse) = guard.as_mut() else {
+            return;
+        };
+        while let Some(chunk) = mse.queue.pop_front() {
+            match player.lock().unwrap().push_data(chunk.clone()) {
+                Ok(()) => {
+                    if let Some(path) = std::env::var_os("RENVO_MSE_DUMP") {
+                        use std::io::Write;
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                            let _ = f.write_all(&chunk);
+                        }
+                    }
+                },
+                Err(PlayerError::EnoughData) => {
+                    mse.queue.push_front(chunk);
+                    if std::env::var_os("RENVO_MSE_LOG").is_some() {
+                        eprintln!("[mse] lettore pieno, in coda {}", mse.queue.len());
+                    }
+                    return;
+                },
+                Err(error) => {
+                    warn!("Renvo MSE: dati non accettati dal lettore: {error:?}");
+                    return;
+                },
+            }
+        }
+        // Poi i frammenti, sempre il più vecchio fra le tracce. Una traccia senza dati in attesa
+        // ferma le altre se è rimasta indietro di oltre un secondo (a meno che il flusso sia finito).
+        const SKEW: f64 = 1.0;
+        loop {
+            let next = mse
+                .pending
+                .iter()
+                .enumerate()
+                .filter_map(|(i, q)| q.front().map(|f| (i, f.0)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((track, start)) = next else {
+                break;
+            };
+            let waiting = !mse.eos_requested &&
+                mse.pending.iter().enumerate().any(|(i, q)| {
+                    i != track && q.is_empty() && mse.pushed_end.get(i).copied().unwrap_or(0.) + SKEW < start
+                });
+            if waiting {
+                break;
+            }
+            let Some((_, end, chunk)) = mse.pending[track].pop_front() else {
+                break;
+            };
+            match player.lock().unwrap().push_data(chunk.clone()) {
+                Ok(()) => {
+                    if let Some(path) = std::env::var_os("RENVO_MSE_DUMP") {
+                        use std::io::Write;
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                            let _ = f.write_all(&chunk);
+                        }
+                    }
+                    if let Some(pushed) = mse.pushed_end.get_mut(track) {
+                        *pushed = pushed.max(end);
+                    }
+                },
+                Err(PlayerError::EnoughData) => {
+                    mse.pending[track].push_front((start, end, chunk));
+                    return;
+                },
+                Err(error) => {
+                    warn!("Renvo MSE: dati non accettati dal lettore: {error:?}");
+                    return;
+                },
+            }
+        }
+        let all_sent = mse.pending.iter().all(|q| q.is_empty());
+        if mse.started && mse.eos_requested && !mse.eos_sent && all_sent {
+            mse.eos_sent = true;
+            let _ = player.lock().unwrap().end_of_stream();
+        }
+    }
+
+    /// Ricrea il lettore e riparte da `from` (salto o cambio di qualità).
+    fn mse_restart(&self, from: f64, is_seek: bool) {
+        {
+            let mut guard = self.mse.borrow_mut();
+            let Some(mse) = guard.as_mut() else {
+                return;
+            };
+            mse.from = from;
+            mse.started = false;
+            mse.eos_sent = false;
+            mse.queue.clear();
+            mse.pending.clear();
+            mse.pushed_end.clear();
+            mse.seek_pending = is_seek;
+        }
+        self.mse_new_player();
+        self.mse_start_if_ready();
+        self.mse_pump();
+    }
+
+    fn mse_track_buffered(&self, track: u32) -> Vec<f64> {
+        self.mse
+            .borrow()
+            .as_ref()
+            .and_then(|mse| mse.tracks.get(track as usize))
+            .map(|t| t.buffered().into_iter().flat_map(|(a, b)| [a, b]).collect())
+            .unwrap_or_default()
     }
 
     fn reset_media_player(&self, no_gc: &NoGC) {
@@ -2707,11 +2895,14 @@ impl HTMLMediaElement {
         // in principle infinite), update the duration attribute to the value positive Infinity.
         // Note: The user agent will queue a media element task given the media element to fire an
         // event named durationchange at the element at this point.
-        self.duration.set(
-            metadata
+        let mse_duration = self.mse.borrow().as_ref().map(|mse| mse.duration);
+        self.duration.set(match mse_duration {
+            Some(duration) if !duration.is_nan() => duration,
+            Some(_) => f64::INFINITY,
+            None => metadata
                 .duration
                 .map_or(f64::INFINITY, |duration| duration.as_secs_f64()),
-        );
+        });
         self.queue_media_element_task_to_fire_event(atom!("durationchange"));
 
         // Step 5. For video elements, set the videoWidth and videoHeight attributes, and queue a
@@ -2782,6 +2973,10 @@ impl HTMLMediaElement {
     }
 
     fn playback_duration_changed(&self, duration: Option<Duration>) {
+        // Renvo: con MSE la durata la decide la pagina (MediaSource.duration).
+        if self.mse.borrow().is_some() {
+            return;
+        }
         let duration = duration.map_or(f64::INFINITY, |duration| duration.as_secs_f64());
 
         if self.duration.get() == duration {
@@ -2838,6 +3033,10 @@ impl HTMLMediaElement {
     }
 
     fn playback_need_data(&self) {
+        if self.mse.borrow().is_some() {
+            self.mse_pump();
+            return;
+        }
         // The media engine signals that the source needs more data. If we already have a valid
         // fetch request, we do nothing. Otherwise, if we have no request and the previous request
         // was cancelled because we got an EnoughData event, we restart fetching where we left.
@@ -2876,6 +3075,9 @@ impl HTMLMediaElement {
     }
 
     fn playback_enough_data(&self) {
+        if self.mse.borrow().is_some() {
+            return;
+        }
         // The media engine signals that the source has enough data and asks us to stop pushing bytes
         // to avoid excessive buffer queueing, so we cancel the ongoing fetch request if we are able
         // to restart it from where we left. Otherwise, we continue the current fetch request,
@@ -2888,6 +3090,15 @@ impl HTMLMediaElement {
     }
 
     fn playback_position_changed(&self, cx: &mut JSContext, position: f64) {
+        // Renvo: salto MSE completato quando il nuovo lettore dà la prima posizione.
+        let mse_seek_done = self
+            .mse
+            .borrow_mut()
+            .as_mut()
+            .is_some_and(|mse| std::mem::replace(&mut mse.seek_pending, false));
+        if mse_seek_done {
+            self.playback_seek_done(cx, self.current_seek_position.get());
+        }
         // Abort the following steps of the current time update if seeking is in progress.
         if self.seeking.get() {
             return;
@@ -2976,6 +3187,16 @@ impl HTMLMediaElement {
 
     fn seekable(&self) -> TimeRangesContainer {
         let mut seekable = TimeRangesContainer::default();
+        if let Some(ref mse) = *self.mse.borrow() {
+            if mse.duration.is_finite() && mse.duration > 0. {
+                let _ = seekable.add(0., mse.duration);
+            } else {
+                for (start, end) in mse.buffered() {
+                    let _ = seekable.add(start, end);
+                }
+            }
+            return seekable;
+        }
         if let Some(ref player) = *self.player.borrow() {
             let ranges = player.lock().unwrap().seekable();
             for range in ranges {
@@ -3595,13 +3816,161 @@ impl HTMLMediaElementMethods<crate::DomTypeHolder> for HTMLMediaElement {
     /// <https://html.spec.whatwg.org/multipage/#dom-media-buffered>
     fn Buffered(&self, cx: &mut JSContext) -> DomRoot<TimeRanges> {
         let mut buffered = TimeRangesContainer::default();
-        if let Some(ref player) = *self.player.borrow() {
+        if let Some(ref mse) = *self.mse.borrow() {
+            for (start, end) in mse.buffered() {
+                let _ = buffered.add(start, end);
+            }
+        } else if let Some(ref player) = *self.player.borrow() {
             let ranges = player.lock().unwrap().buffered();
             for range in ranges {
                 let _ = buffered.add(range.start, range.end);
             }
         }
         TimeRanges::new(cx, self.global().as_window(), buffered)
+    }
+
+    /// Renvo: la pagina collega una MediaSource con `tracks` SourceBuffer.
+    fn RenvoMseAttach(&self, cx: &mut JSContext, tracks: u32) -> ErrorResult {
+        // Come il caricamento di una nuova risorsa, senza scegliere una sorgente.
+        self.generation_id.set(self.generation_id.get() + 1);
+        if let Some(ref mut current_fetch_context) = *self.current_fetch_context.borrow_mut() {
+            current_fetch_context.cancel(CancelReason::Abort);
+        }
+        self.reset_media_player(cx.no_gc());
+        if self.ready_state.get() != ReadyState::HaveNothing {
+            self.change_ready_state(cx, ReadyState::HaveNothing);
+        }
+        self.error.set(None);
+        self.seeking.set(false);
+        self.current_playback_position.set(0.);
+        self.official_playback_position.set(0.);
+        self.duration.set(f64::NAN);
+        *self.mse.borrow_mut() = Some(MseState {
+            tracks: (0..tracks.min(8)).map(|_| fmp4mux::Track::default()).collect(),
+            duration: f64::NAN,
+            ..Default::default()
+        });
+        self.network_state.set(NetworkState::Loading);
+        self.queue_media_element_task_to_fire_event(atom!("loadstart"));
+        self.mse_new_player();
+        Ok(())
+    }
+
+    fn RenvoMseAppend(&self, track: u32, data: CustomAutoRooterGuard<ArrayBuffer>) -> Fallible<Vec<f64>> {
+        let bytes = data.to_vec().unwrap_or_default();
+        if let Some(path) = std::env::var_os("RENVO_MSE_DUMP") {
+            use std::io::Write;
+            let mut path = std::path::PathBuf::from(path);
+            path.set_extension(format!("t{track}"));
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = f.write_all(&bytes);
+            }
+        }
+        let restart = {
+            let mut guard = self.mse.borrow_mut();
+            let Some(mse) = guard.as_mut() else {
+                return Err(Error::InvalidState(None));
+            };
+            let started = mse.started;
+            let from = mse.from;
+            let Some(t) = mse.tracks.get_mut(track as usize) else {
+                return Err(Error::InvalidState(None));
+            };
+            let added = t
+                .append(&bytes)
+                .map_err(|_| Error::InvalidState(None))?;
+            let restart = started && std::mem::replace(&mut t.init_changed, false);
+            if std::env::var_os("RENVO_MSE_LOG").is_some() {
+                eprintln!(
+                    "[mse] append t{track} {} byte, init {}, nuovi {:?}, avviato {started}, coda {}",
+                    bytes.len(),
+                    t.has_init(),
+                    added.iter().map(|f| (f.start, f.end)).collect::<Vec<_>>(),
+                    mse.queue.len()
+                );
+            }
+            if started && !restart {
+                if let Some(pending) = mse.pending.get_mut(track as usize) {
+                    for fragment in added.iter().filter(|f| f.end > from) {
+                        pending.push_back((
+                            fragment.start,
+                            fragment.end,
+                            fmp4mux::renumbered(fragment, track + 1),
+                        ));
+                    }
+                }
+            }
+            restart
+        };
+        if restart {
+            self.mse_restart(self.current_playback_position.get(), false);
+        } else {
+            self.mse_start_if_ready();
+            self.mse_pump();
+        }
+        Ok(self.mse_track_buffered(track))
+    }
+
+    fn RenvoMseRemove(&self, track: u32, start: f64, end: f64) -> Vec<f64> {
+        if let Some(t) = self
+            .mse
+            .borrow_mut()
+            .as_mut()
+            .and_then(|mse| mse.tracks.get_mut(track as usize))
+        {
+            t.remove(start, end);
+        }
+        self.mse_track_buffered(track)
+    }
+
+    fn RenvoMseSetTimestampOffset(&self, track: u32, offset: f64) {
+        if let Some(t) = self
+            .mse
+            .borrow_mut()
+            .as_mut()
+            .and_then(|mse| mse.tracks.get_mut(track as usize))
+        {
+            t.timestamp_offset = offset;
+        }
+    }
+
+    fn RenvoMseSetDuration(&self, duration: f64) {
+        let changed = match self.mse.borrow_mut().as_mut() {
+            Some(mse) => {
+                let changed = mse.duration != duration;
+                mse.duration = duration;
+                changed
+            },
+            None => false,
+        };
+        if changed && self.ready_state.get() != ReadyState::HaveNothing {
+            self.duration.set(duration);
+            self.queue_media_element_task_to_fire_event(atom!("durationchange"));
+        }
+    }
+
+    fn RenvoMseAbort(&self, track: u32) {
+        if let Some(t) = self
+            .mse
+            .borrow_mut()
+            .as_mut()
+            .and_then(|mse| mse.tracks.get_mut(track as usize))
+        {
+            t.reset_parser();
+        }
+    }
+
+    fn RenvoMseEndOfStream(&self) {
+        if let Some(mse) = self.mse.borrow_mut().as_mut() {
+            mse.eos_requested = true;
+        }
+        self.mse_pump();
+    }
+
+    fn RenvoMseDetach(&self, cx: &mut JSContext) {
+        if self.mse.borrow_mut().take().is_some() {
+            self.reset_media_player(cx.no_gc());
+        }
     }
 
     /// <https://html.spec.whatwg.org/multipage/#dom-media-audiotracks>
@@ -3866,6 +4235,52 @@ impl MicrotaskRunnable for MediaElementMicrotask {
                 }
             },
         }
+    }
+}
+
+/// Renvo: stato delle Media Source Extensions di un elemento.
+#[derive(Default)]
+struct MseState {
+    tracks: Vec<fmp4mux::Track>,
+    /// Intestazione unita già passata al lettore.
+    started: bool,
+    /// Punto da cui il lettore attuale è partito, in secondi.
+    from: f64,
+    /// Pezzi pronti che il lettore non ha ancora accettato.
+    queue: VecDeque<Vec<u8>>,
+    /// Frammenti in attesa, per traccia: (inizio, fine, byte). Si passano al lettore in ordine
+    /// di tempo fra le tracce, perché GStreamer si blocca se una traccia corre troppo avanti.
+    pending: Vec<VecDeque<(f64, f64, Vec<u8>)>>,
+    /// Fin dove ogni traccia è già stata passata al lettore.
+    pushed_end: Vec<f64>,
+    eos_requested: bool,
+    eos_sent: bool,
+    /// Salto in corso: si completa alla prima posizione del nuovo lettore.
+    seek_pending: bool,
+    /// MediaSource.duration (NaN finché la pagina non la imposta).
+    duration: f64,
+}
+
+impl MseState {
+    /// Tratti presenti in tutte le tracce (HTMLMediaElement.buffered).
+    fn buffered(&self) -> Vec<(f64, f64)> {
+        let mut iter = self.tracks.iter().map(|t| t.buffered());
+        let Some(mut common) = iter.next() else {
+            return Vec::new();
+        };
+        for other in iter {
+            let mut next = Vec::new();
+            for &(a0, a1) in &common {
+                for &(b0, b1) in &other {
+                    let (start, end) = (a0.max(b0), a1.min(b1));
+                    if end > start {
+                        next.push((start, end));
+                    }
+                }
+            }
+            common = next;
+        }
+        common
     }
 }
 
@@ -4408,7 +4823,9 @@ impl HTMLMediaElementEventHandler {
                 element.playback_position_changed(cx, position)
             },
             PlayerEvent::SeekData(offset, seek_lock) => {
-                element.fetch_request(cx, Some(offset), Some(seek_lock))
+                if element.mse.borrow().is_none() {
+                    element.fetch_request(cx, Some(offset), Some(seek_lock))
+                }
             },
             PlayerEvent::SeekDone(position) => element.playback_seek_done(cx, position),
             PlayerEvent::StateChanged(ref state) => element.playback_state_changed(cx, state),

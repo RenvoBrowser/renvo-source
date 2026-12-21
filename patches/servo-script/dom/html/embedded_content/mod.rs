@@ -11,6 +11,7 @@ pub(crate) mod htmlframesetelement;
 pub(crate) mod htmliframeelement;
 pub(crate) mod htmlimageelement;
 pub(crate) mod htmlmapelement;
+pub(crate) mod fmp4mux;
 pub(crate) mod htmlmediaelement;
 pub(crate) mod htmlobjectelement;
 pub(crate) mod htmlparamelement;

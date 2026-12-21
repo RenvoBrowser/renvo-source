@@ -471,6 +471,8 @@ pub const COMPAT_SCRIPT: &str = concat!(
     include_str!("../assets/js/svg-fix.js"),
     // Icone con mask-image, che Servo non disegna.
     include_str!("../assets/js/mask-fix.js"),
+    // MediaSource e SourceBuffer (YouTube e gli altri lettori a pezzi), sui metodi renvoMse*.
+    include_str!("../assets/js/mse.js"),
 );
 
 pub const GPC_SCRIPT: &str = "try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:function(){return true},configurable:true,enumerable:true});}catch(e){}";

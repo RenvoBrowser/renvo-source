@@ -88,3 +88,4 @@ codegen-units = 1
 [patch.crates-io]
 servo-paint-api = { path = "patches/servo-paint-api" }
 servo-script = { path = "patches/servo-script" }
+servo-script-bindings = { path = "patches/servo-script-bindings" }

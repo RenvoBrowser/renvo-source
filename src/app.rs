@@ -550,6 +550,10 @@ impl Browser {
         if settings.shield && settings.fingerprint_mode == crate::settings::FingerprintMode::Rigoroso {
             sources.push(privacy::farble_script(privacy::session_seed()));
         }
+        // Solo per le prove: script in più eseguito prima della pagina (RENVO_PROBE_PRELUDE).
+        if let Ok(prelude) = std::env::var("RENVO_PROBE_PRELUDE") {
+            sources.insert(0, prelude);
+        }
         for source in sources {
             let script = Rc::new(UserScript::new(source, None));
             manager.add_script(script.clone());
@@ -1663,8 +1667,9 @@ impl ApplicationHandler<AppEvent> for App {
                 running.browser.servo.spin_event_loop();
                 match crate::probe::tick(running.browser.active_webview()) {
                     crate::probe::Action::Load(url) => running.browser.navigate(&url),
-                    // in prova non serve salvare nulla: uscita immediata
-                    crate::probe::Action::Quit => std::process::exit(0),
+                    // Chiusura normale: Servo salva cookie e dati dei siti, così una prova può
+                    // ripartire dal profilo lasciato dalla precedente (consenso, accessi).
+                    crate::probe::Action::Quit => running.browser.quit = true,
                     crate::probe::Action::Capture(path) => running.capture = Some(path),
                     crate::probe::Action::None => {},
                 }
