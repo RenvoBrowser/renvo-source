@@ -12,9 +12,9 @@ AppName=Renvo
 AppVersion={#AppVersion}
 AppVerName=Renvo {#AppVersion}
 AppPublisher=PACIOCS
-AppPublisherURL=https://github.com/PACIOCS/renvo
-AppSupportURL=https://github.com/PACIOCS/renvo/issues
-AppUpdatesURL=https://github.com/PACIOCS/renvo/releases
+AppPublisherURL=https://github.com/RenvoBrowser/renvo
+AppSupportURL=https://github.com/RenvoBrowser/renvo/issues
+AppUpdatesURL=https://github.com/RenvoBrowser/renvo/releases
 ; Installazione per utente: niente UAC, e l'aggiornamento automatico può sostituire i file.
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Renvo

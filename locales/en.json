@@ -159,6 +159,8 @@
   "Aggiornamenti di Renvo": "Renvo updates",
   "Versione {}": "Version {}",
   "Installa automaticamente gli aggiornamenti (consigliato)": "Install updates automatically (recommended)",
+  "Ricevi le versioni beta": "Get beta versions",
+  "Le beta arrivano prima ma possono avere difetti. Spegnendo l'opzione resti sulla beta installata fino alla prossima versione stabile": "Betas arrive earlier but may have bugs. If you turn this off, you stay on the installed beta until the next stable version",
   "Renvo chiede a GitHub se c'è una versione nuova all'avvio e ogni 30 minuti; GitHub vede solo l'indirizzo IP e la versione. Disattivato, nessuna richiesta parte": "Renvo asks GitHub for a new version at startup and every 30 minutes; GitHub only sees your IP address and the version. When off, no request is made",
   "Schede": "Tabs",
   "Apri le nuove schede accanto a quella attuale": "Open new tabs next to the current one",

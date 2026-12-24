@@ -779,6 +779,22 @@ pub struct App {
     running: Option<Running>,
 }
 
+/// Vero se Windows mostra questa sessione tramite desktop remoto.
+fn remote_session() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetSystemMetrics(index: i32) -> i32;
+        }
+        const SM_REMOTESESSION: i32 = 0x1000;
+        // SAFETY: funzione di sola lettura, senza puntatori.
+        unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+    }
+    #[cfg(not(target_os = "windows"))]
+    false
+}
+
 impl App {
     pub fn new(event_loop: &EventLoop<AppEvent>, args: Args) -> App {
         let proxy = event_loop.create_proxy();
@@ -824,6 +840,16 @@ impl App {
             use winit::platform::windows::WindowAttributesExtWindows;
             attributes.with_undecorated_shadow(true)
         };
+        // Solo per le prove: RENVO_SCREEN=2 apre la finestra sullo schermo DISPLAY2.
+        let attributes = match std::env::var("RENVO_SCREEN").ok().and_then(|n| {
+            event_loop.available_monitors().find(|m| m.name().is_some_and(|name| name.ends_with(&format!("DISPLAY{n}"))))
+        }) {
+            Some(m) => {
+                let p = m.position();
+                attributes.with_position(winit::dpi::PhysicalPosition::new(p.x + 60, p.y + 40))
+            },
+            None => attributes,
+        };
         let window = Rc::new(event_loop.create_window(attributes).expect("finestra"));
         let system_dark = window.theme().is_none_or(|t| t == winit::window::Theme::Dark);
 
@@ -832,7 +858,9 @@ impl App {
         let size = window.inner_size();
         // Accelerazione hardware spenta: Direct3D usa WARP, il renderer software di Windows.
         // Se la scheda video non riesce a creare il contesto, si riprova in software.
-        if !settings.hardware_acceleration {
+        // In desktop remoto e nelle macchine virtuali che lo usano (Windows Sandbox) la scheda
+        // video accetta il contesto ma la finestra resta bianca: anche lì si disegna in software.
+        if !settings.hardware_acceleration || remote_session() {
             // SAFETY: siamo all'avvio, prima che partano i thread che leggono l'ambiente.
             unsafe { std::env::set_var("RENVO_SOFTWARE_RENDER", "1") };
         }
@@ -1076,6 +1104,7 @@ impl App {
         }
 
         // Aggiornamenti automatici (solo per Renvo installato e se l'utente non li ha spenti).
+        crate::update::set_beta(settings.beta_updates);
         if settings.auto_update {
             let proxy = self.proxy.clone();
             crate::update::spawn(move |ready| {

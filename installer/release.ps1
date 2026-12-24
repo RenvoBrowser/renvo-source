@@ -3,6 +3,7 @@
 #   2. crea dist\RenvoSetup-<versione>.exe con Inno Setup
 #   3. scrive dist\latest.json (versione, link, SHA-256) letto dagli aggiornamenti automatici
 #   4. crea la release v<versione> su GitHub con installer e latest.json
+#      (pre-release se la versione è una beta, per esempio 0.4.0-beta.1)
 # La versione viene da Cargo.toml: alzala li prima di lanciare lo script.
 #
 #   .\installer\release.ps1 [-Notes "cosa cambia"] [-SkipBuild] [-NoPublish]
@@ -14,7 +15,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$Repo = "PACIOCS/renvo"
+$Repo = "RenvoBrowser/renvo"
 Set-Location $Root
 
 $Version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
@@ -71,6 +72,10 @@ if ($NoPublish) { return }
 
 $Body = if ($Notes) { $Notes } else { "Renvo $Version" }
 $Body += "`n`nSHA-256 di $SetupName`: ``$Hash``"
-Invoke-Native { gh release create "v$Version" $Setup "dist\latest.json" --repo $Repo --title "Renvo $Version" --notes $Body }
+# Una versione con il trattino (0.4.0-beta.1) esce come pre-release: la ricevono solo
+# i tester con "Ricevi le versioni beta", gli altri restano sull'ultima stabile.
+$Pre = @()
+if ($Version -match '-') { $Pre = @("--prerelease") }
+Invoke-Native { gh release create "v$Version" $Setup "dist\latest.json" --repo $Repo --title "Renvo $Version" --notes $Body @Pre }
 if ($LASTEXITCODE -ne 0) { throw "release non pubblicata" }
 Write-Host "pubblicata: https://github.com/$Repo/releases/tag/v$Version"

@@ -231,6 +231,8 @@ pub struct Settings {
 
     /// Scarica e installa da solo le nuove versioni (alla chiusura di Renvo).
     pub auto_update: bool,
+    /// Riceve anche le versioni beta (pre-release su GitHub), per chi le prova.
+    pub beta_updates: bool,
 
     // Personalizzazione della pagina iniziale
     pub ntp_logo: LogoSize,
@@ -318,6 +320,7 @@ impl Default for Settings {
             close_window_with_last_tab: false,
             sleep_tabs_after_min: 15,
             auto_update: true,
+            beta_updates: false,
             ntp_logo: LogoSize::Grande,
             ntp_clock: true,
             ntp_top_sites: true,

@@ -1,5 +1,35 @@
 [
   {
+    "version": "0.3.6",
+    "date": "2026-12-24",
+    "title": {
+      "it": "Si apre su ogni PC, e apre i tuoi file",
+      "en": "Opens on every PC, and opens your files"
+    },
+    "items": [
+      {
+        "kind": "fix",
+        "it": "Dopo l'installazione Renvo si apre su tutti i PC: prima mancavano alcune librerie e su molti si chiudeva subito",
+        "en": "Renvo now opens on every PC after installing: some libraries were missing and on many it closed right away"
+      },
+      {
+        "kind": "new",
+        "it": "Apri audio, video e PDF del computer trascinandoli sulla finestra",
+        "en": "Open audio, video and PDF files from your computer by dragging them onto the window"
+      },
+      {
+        "kind": "new",
+        "it": "Impostazione «Ricevi le versioni beta» per chi vuole provarle prima",
+        "en": "“Get beta versions” setting for those who want to try them early"
+      },
+      {
+        "kind": "fix",
+        "it": "Alla fine di un audio o di un video la posizione resta in fondo e si può riascoltare, invece di tornare a zero",
+        "en": "When audio or video ends, the position stays at the end and you can replay it, instead of jumping back to zero"
+      }
+    ]
+  },
+  {
     "version": "0.3.5",
     "date": "2026-12-21",
     "title": {

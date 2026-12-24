@@ -5,6 +5,10 @@
 //!
 //! Il manifesto `latest.json` sta nell'ultima release:
 //! `{"version":"0.3.0","setup":"https://.../RenvoSetup-0.3.0.exe","sha256":"...","notes":"..."}`
+//!
+//! Canale beta: le versioni come `0.4.0-beta.1` escono come pre-release su GitHub, che
+//! `releases/latest` ignora. Chi attiva le beta legge invece l'elenco delle release
+//! dall'API e prende la più recente fra stabili e beta.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,18 +16,55 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-pub const REPO: &str = "PACIOCS/renvo";
+pub const REPO: &str = "RenvoBrowser/renvo";
 const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(8);
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
-fn manifest_url() -> String {
+/// Canale beta attivo (impostazione "Ricevi le versioni beta").
+static BETA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_beta(on: bool) {
+    BETA.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn beta() -> bool {
+    BETA.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn manifest_url(agent: &ureq::Agent) -> Result<String, String> {
     // Solo per le prove dell'aggiornamento: un manifesto diverso da quello su GitHub.
     if let Ok(url) = std::env::var("RENVO_UPDATE_MANIFEST") {
-        return url;
+        return Ok(url);
     }
-    format!("https://github.com/{REPO}/releases/latest/download/latest.json")
+    if beta() {
+        return newest_with_prereleases(agent);
+    }
+    Ok(format!("https://github.com/{REPO}/releases/latest/download/latest.json"))
+}
+
+/// Per il canale beta: il `latest.json` della release più recente, pre-release comprese.
+fn newest_with_prereleases(agent: &ureq::Agent) -> Result<String, String> {
+    let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=20");
+    let mut resp = agent
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let text = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    let releases: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    releases
+        .iter()
+        .filter(|r| !r["draft"].as_bool().unwrap_or(false))
+        .filter_map(|r| {
+            let tag = r["tag_name"].as_str()?;
+            let manifest = r["assets"].as_array()?.iter().find(|a| a["name"] == "latest.json")?;
+            Some((tag, manifest["browser_download_url"].as_str()?))
+        })
+        .reduce(|best, cur| if is_newer(cur.0, best.0) { cur } else { best })
+        .map(|(_, url)| url.to_owned())
+        .ok_or_else(|| "nessuna release con latest.json".into())
 }
 
 #[derive(serde::Deserialize, Clone, Debug)]
@@ -42,16 +83,45 @@ pub struct Ready {
     pub setup: PathBuf,
 }
 
-fn parse(v: &str) -> Vec<u64> {
-    v.trim_start_matches('v')
-        .split(['.', '-'])
-        .map(|p| p.parse().unwrap_or(0))
-        .collect()
+/// Parte di una pre-release (`beta.2` → `Txt("beta")`, `Num(2)`): i numeri vengono prima
+/// delle parole, come in semver.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Pre {
+    Num(u64),
+    Txt(String),
 }
 
-/// `true` se `remote` è più recente di `local` (confronto numerico x.y.z).
+fn parse(v: &str) -> (Vec<u64>, Option<Vec<Pre>>) {
+    let v = v.trim().trim_start_matches('v');
+    let (core, pre) = match v.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (v, None),
+    };
+    let core = core.split('.').map(|p| p.parse().unwrap_or(0)).collect();
+    let pre = pre.map(|p| {
+        p.split('.')
+            .map(|x| x.parse().map(Pre::Num).unwrap_or_else(|_| Pre::Txt(x.to_owned())))
+            .collect()
+    });
+    (core, pre)
+}
+
+/// `true` se `remote` è più recente di `local`. Confronto numerico x.y.z; a parità, la
+/// versione stabile viene dopo le sue beta (0.4.0 > 0.4.0-beta.2 > 0.4.0-beta.1).
 pub fn is_newer(remote: &str, local: &str) -> bool {
-    parse(remote) > parse(local)
+    use std::cmp::Ordering::*;
+    let (rc, rp) = parse(remote);
+    let (lc, lp) = parse(local);
+    match rc.cmp(&lc) {
+        Greater => true,
+        Less => false,
+        Equal => match (rp, lp) {
+            (None, None) => false,
+            (None, Some(_)) => true,
+            (Some(_), None) => false,
+            (Some(r), Some(l)) => r > l,
+        },
+    }
 }
 
 /// Gli aggiornamenti valgono solo per Renvo installato: non per le build di sviluppo
@@ -153,7 +223,7 @@ fn agent() -> ureq::Agent {
 }
 
 fn fetch_manifest(agent: &ureq::Agent) -> Result<Manifest, String> {
-    let mut resp = agent.get(manifest_url()).call().map_err(|e| e.to_string())?;
+    let mut resp = agent.get(manifest_url(agent)?).call().map_err(|e| e.to_string())?;
     let text = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
@@ -334,5 +404,17 @@ mod tests {
         assert!(is_newer("v0.10.0", "0.9.9"));
         assert!(!is_newer("0.2.0", "0.2.0"));
         assert!(!is_newer("0.1.9", "0.2.0"));
+    }
+
+    #[test]
+    fn beta_versions() {
+        assert!(is_newer("0.4.0-beta.1", "0.3.5"));
+        assert!(is_newer("0.4.0", "0.4.0-beta.2"));
+        assert!(is_newer("0.4.0-beta.2", "0.4.0-beta.1"));
+        assert!(is_newer("0.4.0-beta.10", "0.4.0-beta.9"));
+        assert!(is_newer("0.4.0-rc.1", "0.4.0-beta.3"));
+        assert!(!is_newer("0.4.0-beta.1", "0.4.0"));
+        assert!(!is_newer("0.3.5", "0.4.0-beta.1"));
+        assert!(is_newer("v0.4.0-beta.1", "0.3.5"));
     }
 }

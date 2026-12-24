@@ -21,4 +21,4 @@ Renvo si installa solo per il tuo utente, senza permessi di amministratore, e si
 disinstalla da Impostazioni di Windows > App.
 
 Informativa completa, licenze e codice sorgente:
-https://github.com/PACIOCS/renvo
+https://github.com/RenvoBrowser/renvo

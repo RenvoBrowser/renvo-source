@@ -210,6 +210,8 @@ pub(crate) struct HTMLMediaElement {
     playback_rate: Cell<f64>,
     /// <https://html.spec.whatwg.org/multipage/#attr-media-autoplay>
     autoplaying: Cell<bool>,
+    /// Renvo: la riproduzione è arrivata in fondo; vale fino al prossimo salto o caricamento.
+    reached_end: Cell<bool>,
     /// <https://html.spec.whatwg.org/multipage/#delaying-the-load-event-flag>
     delaying_the_load_event_flag: DomRefCell<Option<LoadBlocker>>,
     /// <https://html.spec.whatwg.org/multipage/#list-of-pending-play-promises>
@@ -431,6 +433,7 @@ impl HTMLMediaElement {
             current_source_child: Default::default(),
             // FIXME(nox): Why is this initialised to true?
             autoplaying: Cell::new(true),
+            reached_end: Cell::new(false),
             delaying_the_load_event_flag: Default::default(),
             pending_play_promises: Default::default(),
             in_flight_play_promises_queue: Default::default(),
@@ -1827,6 +1830,7 @@ impl HTMLMediaElement {
         // Reset the flag that signals whether loadeddata was ever fired for
         // this invokation of the load algorithm.
         self.fired_loadeddata_event.set(false);
+        self.reached_end.set(false);
 
         // TODO Step 1. Set this element's is currently stalled to false.
 
@@ -2122,6 +2126,7 @@ impl HTMLMediaElement {
 
         // Step 4. Set the seeking IDL attribute to true.
         self.seeking.set(true);
+        self.reached_end.set(false);
 
         // Step 5. If the seek was in response to a DOM method call or setting of an IDL attribute,
         // then continue the script. The remainder of these steps must be run in parallel.
@@ -2232,6 +2237,12 @@ impl HTMLMediaElement {
         self.seeking.set(false);
 
         self.current_seek_position.set(f64::NAN);
+
+        // Renvo: dopo la fine lo stato è HAVE_CURRENT_DATA; il salto è riuscito, quindi i dati ci
+        // sono e la riproduzione può ripartire.
+        if self.mse.borrow().is_none() && self.ready_state.get() == ReadyState::HaveCurrentData {
+            self.change_ready_state(cx, ReadyState::HaveEnoughData);
+        }
 
         // Step 15. Run the time marches on steps.
         self.time_marches_on(cx, PlaybackPositionWasMoved::ExplicitMove);
@@ -2632,6 +2643,15 @@ impl HTMLMediaElement {
                 /* approximate_for_speed */ false,
             );
             return;
+        }
+
+        // Renvo: GStreamer si ferma e riporta la posizione a 0; per la pagina invece deve restare
+        // in fondo, altrimenti `ended` torna falso e il lettore sembra bloccato all'inizio.
+        let duration = self.Duration();
+        if duration.is_finite() {
+            self.reached_end.set(true);
+            self.current_playback_position.set(duration);
+            self.official_playback_position.set(duration);
         }
 
         // Step 2. As defined above, the ended IDL attribute starts returning true once the event
@@ -3100,7 +3120,7 @@ impl HTMLMediaElement {
             self.playback_seek_done(cx, self.current_seek_position.get());
         }
         // Abort the following steps of the current time update if seeking is in progress.
-        if self.seeking.get() {
+        if self.seeking.get() || self.reached_end.get() {
             return;
         }
 

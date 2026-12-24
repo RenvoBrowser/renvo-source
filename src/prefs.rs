@@ -471,6 +471,15 @@ fn general_section(ui: &mut Ui, p: &Palette, s: &mut Settings) {
     group(ui, p, tr("Aggiornamenti di Renvo"));
     note(ui, p, &trf("Versione {}", &[("", &crate::update::CURRENT)]));
     checkbox(ui, p, &mut s.auto_update, tr("Installa automaticamente gli aggiornamenti (consigliato)"));
+    let was_beta = s.beta_updates;
+    checkbox(ui, p, &mut s.beta_updates, tr("Ricevi le versioni beta"));
+    if s.beta_updates != was_beta {
+        crate::update::set_beta(s.beta_updates);
+        crate::update::check_now();
+    }
+    if s.beta_updates {
+        ui.label(RichText::new(tr("Le beta arrivano prima ma possono avere difetti. Spegnendo l'opzione resti sulla beta installata fino alla prossima versione stabile")).color(p.muted).size(12.0));
+    }
     ui.label(RichText::new(tr("Renvo chiede a GitHub se c'è una versione nuova all'avvio e ogni 30 minuti; GitHub vede solo l'indirizzo IP e la versione. Disattivato, nessuna richiesta parte")).color(p.muted).size(12.0));
 
     group(ui, p, tr("Schede"));

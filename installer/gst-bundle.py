@@ -6,7 +6,12 @@ Prende i plugin elencati sotto e renvo.exe (che usa direttamente alcune librerie
 come gstplay) e, leggendo le tabelle di import dei file PE, tutte le DLL di
 GStreamer da cui dipendono (le DLL di Windows restano fuori). Così l'installer porta solo il
 necessario invece dei 2 GB del pacchetto completo.
+
+Copia anche il runtime di Visual C++, che su un PC pulito non c'è: senza, Renvo non si apre.
+Alla fine controlla che ogni DLL richiesta sia inclusa o faccia parte di Windows; altrimenti
+esce con errore e la release si ferma.
 """
+import os
 import shutil
 import struct
 import sys
@@ -22,6 +27,39 @@ PLUGINS = [
     "gstwavparse", "gstaudiobuffersplit", "gstid3tag", "gstproxy", "gstvideoparsersbad",
     "gstlibav", "gstaudiofx", "gstnice", "gstrtp", "gstrtpmanager", "gstwebrtc", "gstdtls", "gstwasapi", "gstwasapi2", "gstdav1d", "gstd3d11", "gstgio",
 ]
+
+# DLL che fanno parte di ogni Windows 10/11: tutto il resto deve stare nell'installer.
+WINDOWS = set("""advapi32 avrt bcrypt bcryptprimitives combase crypt32 d2d1 d3d11 d3d9 dbghelp dnsapi dwmapi
+dxgi gdi32 imm32 iphlpapi kernel32 mmdevapi ntdll ole32 oleaut32 opengl32 shell32 shlwapi user32
+uxtheme winmm ws2_32""".split())
+
+
+def vc_runtime() -> list[Path]:
+    """DLL del runtime di Visual C++ (cartella ridistribuibile più recente di Visual Studio)."""
+    found = []
+    for base in (os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")):
+        found += Path(base, "Microsoft Visual Studio").glob("*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT")
+    if not found:
+        sys.exit("runtime di Visual C++ non trovato: installa Visual Studio Build Tools (C++)")
+
+    def version(d):
+        return [int(n) if n.isdigit() else 0 for n in d.parent.parent.name.split(".")]
+
+    return sorted(max(found, key=version).glob("*.dll"))
+
+
+def angle(exe: Path) -> list[Path]:
+    """libEGL e libGLESv2 (ANGLE) compilate da mozangle insieme a renvo.exe.
+
+    Renvo le carica a programma avviato, quindi non compaiono fra le dipendenze dell'eseguibile:
+    senza, funziona solo sui PC dove un altro programma ne ha messa una nel PATH.
+    """
+    build = exe.parent / "build"
+    dirs = [p.parent for pat in ("mozangle/*/out/libEGL.dll", "mozangle-*/out/libEGL.dll") for p in build.glob(pat)]
+    if not dirs:
+        sys.exit(f"libEGL.dll non trovata in {build}")
+    out = max(dirs, key=lambda d: (d / "libEGL.dll").stat().st_mtime)
+    return [out / "libEGL.dll", out / "libGLESv2.dll"]
 
 
 def imports(path: Path) -> list[str]:
@@ -91,6 +129,15 @@ def main():
             hit = available.get(dep.lower())
             if hit and dep.lower() not in seen:
                 todo.append(hit)
+    for f in vc_runtime() + [f for exe in roots for f in angle(exe)]:
+        seen[f.name.lower()] = f
+    lost = {}
+    for f in [*seen.values(), *roots]:
+        for dep in map(str.lower, imports(f)):
+            if dep not in seen and not dep.startswith(("api-ms-", "ext-ms-")) and dep.removesuffix(".dll") not in WINDOWS:
+                lost.setdefault(dep, f.name)
+    if lost:
+        sys.exit("DLL non incluse nell'installer: " + ", ".join(f"{d} (serve a {f})" for d, f in lost.items()))
     dest.mkdir(parents=True, exist_ok=True)
     total = 0
     for f in sorted(seen.values()):

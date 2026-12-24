@@ -65,4 +65,4 @@ Garante per la protezione dei dati personali (<https://www.garanteprivacy.it>).
 
 ## Contatti
 
-Domande e segnalazioni: <https://github.com/PACIOCS/renvo/issues>
+Domande e segnalazioni: <https://github.com/RenvoBrowser/renvo/issues>

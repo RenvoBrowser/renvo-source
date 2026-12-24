@@ -17,7 +17,7 @@ blocco di tracker, pubblicità e pop-up integrato e un'interfaccia che riprende 
 
 ## Installazione
 
-Scarica `RenvoSetup-<versione>.exe` dall'[ultima release](https://github.com/PACIOCS/renvo/releases/latest)
+Scarica `RenvoSetup-<versione>.exe` dall'[ultima release](https://github.com/RenvoBrowser/renvo/releases/latest)
 e avvialo. Si installa per il tuo utente, senza permessi di amministratore, e si disinstalla da
 Impostazioni di Windows › App.
 
